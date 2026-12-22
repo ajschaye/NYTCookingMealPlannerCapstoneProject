@@ -131,7 +131,7 @@ const SUFFIX_RULE = new RegExp(
 // Phrases that hold a negative word but rule nothing out.
 const NOT_A_RULE = new RegExp(
   "\\b(?:no|not any|without|dont have|do not have|zero) (?:any |dietary |food |particular |special |specific |known |real |other )*" +
-    "(?:problems?|issues?|preferences?|restrictions?|allergies|allergy)\\b(?: with)?" +
+    "(?:problems?|issues?|preferences?|restrictions?|allergies|allergy|rush|worries|limits?|requirements?|idea)\\b(?: with)?" +
     "|\\b(?:not|isnt|arent) (?:allergic|intolerant)\\b(?: to\\b)?|\\ballergic to nothing\\b" +
     "|\\b(?:allergies|allergy|restrictions?) (?:none|no|n and a)(?= ?(?:[,.\\n]|$))" +
     "|\\bnot (?:an? )?(?:very |too |that )?(?:picky|fussy)\\b",
@@ -166,7 +166,7 @@ const NO_FOOD_FOLLOWS = /^(?:,|$|thanks?\b|thank you\b)/;
 
 /** Rules out every food in the same clause, on either side: "mushrooms make me ill". */
 const RESTRICTED =
-  /\b(?:allerg[a-z]*|intoleran[a-z]*|anaphyla[a-z]*|sick(?! of)|ill|swell|hives|rash|reactions?|upsets?|kills?|agree with|off limits|banned|forbidden)\b/;
+  /\b(?:allerg[a-z]*|intoleran[a-z]*|anaphyla[a-z]*|sick(?! of)|ill|swell|hives|rash|reactions?|upsets?|kills?|agree with|off limits|banned|forbidden|(?:cant|cannot|shouldnt|not any ?more|no longer)(?= ?$))\b/;
 const CLAUSE_BREAK = /[.,\n]|\band (?=(?:i|im|am|we|my|allergic|have|has|loves?|likes?|wants?|more)\b)/;
 
 const DISH =
@@ -204,12 +204,13 @@ const NEW_REQUEST = new RegExp(
     "you|us|for|have|has|eats?|can|high|low|vegetables?|weeknights?|half|hours?)\\b",
 );
 
-/** "eggless", "glutenfree". */
-const EATEN_WITHOUT = new RegExp(`\\b(${FOOD})(?:less|free)\\b`, "g");
+/** "eggless", "glutenfree". "Meatless" is a diet. */
+const EATEN_WITHOUT = new RegExp(`\\b(?!meatless)(${FOOD})(?:less|free)\\b`, "g");
 
 function normalize(text: string): string {
   return text
     .toLowerCase()
+    .replace(/['’]ll\b/g, " will") // Not "ill".
     .replace(/['’]/g, "")
     .replace(/\s*\n\s*\n\s*|[!?]/g, ".")
     .replace(/;|[()]| [-‐‑–—]+ /g, "\n")

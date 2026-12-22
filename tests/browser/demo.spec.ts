@@ -105,8 +105,12 @@ test("does every main action with no server", async ({ page, hosts }) => {
   await expect(ui.toast("No sample meal fits these preferences.")).toBeVisible();
   await expect(ui.response).toContainText("No sample meal fits these preferences.");
 
-  // Last, because the page scrolls to a new plan, which would carry an open menu away.
+  // The last use of the menu, because the page scrolls to a new plan, which would carry an open menu away.
   await ui.plan(5, "vegan, quick");
   await expect(ui.toast(/Too few sample meals fit in 30 minutes/)).toBeVisible();
   await expect(ui.names).toHaveCount(5);
+
+  await ui.preferences.fill("allergic to legumes");
+  await ui.submit.click();
+  await expect(ui.toast("This demo didn't recognize part of your allergy or restriction.")).toBeVisible();
 });

@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { sampleMeals, type SampleMeal } from "@/demo/meals";
 import { planSampleDinners } from "@/demo/plan";
@@ -82,6 +83,7 @@ describe("the demo's hard rules", () => {
     ["no nuts, fish or dairy", 7, (meal) => hasNone(meal, [...NUTS, ...FISH, ...DAIRY])],
     ["allergic to shellfish and dairy", 7, (meal) => hasNone(meal, [...SHELLFISH, ...DAIRY])],
     ["nut-free", 7, (meal) => hasNone(meal, NUTS)],
+    ["no fish or Thai", 7, (meal) => hasNone(meal, FISH) && meal.cuisine !== "Thai"],
     ["quick", 7, isQuick],
     [pageExample(), 7, (meal) => suits("vegetarian")(meal) && hasNone(meal, NUTS) && isQuick(meal)],
   ])("hold for %j", (preferences, count, obeys) => {
@@ -241,6 +243,23 @@ describe("the demo's message", () => {
   it("does not take a diet it cannot check as a wish for carbs", () => {
     const first = (preferences: string) => SEEDS.map((seed) => plan(preferences, 1, seed).meals[0].mealName);
     expect(first("low carb")).toEqual(first(""));
+  });
+});
+
+describe("the longest preferences the form allows", () => {
+  it.each([
+    ["foods it knows", "nuts, ", " free"],
+    ["foods of two words", "soy bean, ", " free"],
+    ["foods it does not know", "kiwi, ", " free"],
+    ["both kinds", "nut, kiwi, ", " free"],
+    ["a list that never ends", "nuts and kiwi or ", ""],
+    ["empty sentences", ".", ""],
+    ["emoji", "\u{1F95C}", ""],
+  ])("are read within two seconds: %s", (_, item, end) => {
+    const preferences = item.repeat(2000).slice(0, 2000 - end.length) + end;
+    // The page would freeze. Vitest cannot stop a stuck pattern, but this timeout can.
+    const { status } = runInNewContext("run()", { run: () => plan(preferences, 7) }, { timeout: 2000 });
+    expect([200, 422]).toContain(status);
   });
 });
 

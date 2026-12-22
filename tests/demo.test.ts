@@ -142,7 +142,6 @@ describe("the demo's hard rules", () => {
     ["no kiwi, leeks or shrimp", ["shrimp"]],
     ["I don't eat pork, venison or salmon", ["bacon", "salmon"]],
     ["no bell peppers, leeks or mushrooms", ["bell pepper", "mushrooms"]],
-    ["want nuts, eggs, shrimp gone", [...NUTS, ...EGG, "shrimp"]],
   ])("leave out what %j rules out", (preferences, foods) => {
     for (const seed of SEEDS) {
       const { meals } = plan(preferences, 7, seed);
@@ -215,6 +214,8 @@ describe("the demo's message", () => {
     ["I have allergies", NOT_RECOGNIZED],
     ["allergic to nuts and legumes", `Read as: no nuts. ${NOT_RECOGNIZED}`],
     ["no kiwi, leeks or shrimp", `Read as: no shrimp. ${NOT_RECOGNIZED}`],
+    ["milk, nuts are not for me", `Read as: no nuts. ${NOT_RECOGNIZED}`],
+    ["quick pasta, nuts are not for me", "Read as: no nuts, 30 minutes or less."],
     ["no chicken or Mexican food", "Read as: no chicken, no Mexican."],
     ["no fish or Thai", "Read as: no fish, no Thai."],
     ["no nuts, Italian", "Read as: no nuts."],

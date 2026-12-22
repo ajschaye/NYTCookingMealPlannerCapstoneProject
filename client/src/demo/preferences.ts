@@ -177,18 +177,19 @@ const NEW_REQUEST = new RegExp(`\\d|\\b(?:${NEW_REQUEST_WORDS})\\b`);
 /** Words that name nothing to leave out. Any other word in a restriction is one the demo could not read. */
 const PLAIN_WORDS = [
   "a about actually agree all allowed also am an and any anything are as at be because bit both can careful",
-  "completely contain containing contains cook cooking cut daughter day deadly diet dietary digest do does due eat",
-  "eating eats either else especially even ever every family feel food foods for from get gets getting give gives",
-  "go good got had half handle has have having he heard her high his hrs husband i id if ill im in ingredient",
-  "ingredients into is it its ive just keep kept kid kids kind last least leave left life like limits longer made",
-  "make makes many max maximum me min mins minute minutes more most much my need night nights of off on one only or",
-  "our out over own particularly partner person please product products protein really say serious severe severely",
-  "she should so some something son spend stand strict strictly such suffer take taken takes than thank thanks that",
-  "the their them then there these they thing things this those threatening to tolerate too touch trace traces try",
-  "type under us use very want was we week weeknight weeknights weeks well were when which who wife will wish with",
-  "would yes you your",
+  "completely complicated contain containing contains cook cooking cut daughter day deadly diet dietary digest do",
+  "does due eat eating eats either else especially even ever every family fancy feel food foods for from fuss get",
+  "gets getting give gives go good got had half handle has have having he heard her high his hrs husband i id if",
+  "ill im in ingredient ingredients into is it its ive just keep kept kid kids kind last least leave left life like",
+  "limits longer made make makes many max maximum me min mins minute minutes more most much my need night nights of",
+  "off on one only or our out over own particularly partner person please product products protein really say",
+  "serious severe severely she should so some something son special spend stand strict strictly such suffer sure",
+  "take taken takes than thank thanks that the their them then there these they thing things this those threatening",
+  "to tolerate too touch trace traces try type under us use very want was we week weeknight weeknights weeks well",
+  "were when which who wife will wish with would yes you your",
 ].join(" ").replaceAll(" ", "|");
 const PLAIN = new RegExp(`^(?:${PLAIN_WORDS}|${NEW_REQUEST_WORDS})$`);
+const isUnknown = (word: string) => /\p{L}/u.test(word) && !PLAIN.test(word) && !RESTRICTION.test(word);
 /** Words that say how a food is made. Alone, as in "no fried food", the demo cannot read them. */
 const MADE = /^(?:raw|cooked|smoked|fried|fresh|grilled|baked|roasted|crispy|dish|dishes|sauces?|soups?|salads?|curry|curries|tacos?)$/;
 
@@ -199,13 +200,9 @@ const FREE_OF = new RegExp(
   `(?<![^\\s,.])((?:(?:${ITEM}, ?)*${ITEM},? (?:and|or) )*${ITEM}) free\\b(?! (?:of|from|to|range)\\b)`,
   "g",
 );
-/** Keeps "pork, venison or salmon" and "nuts, shrimp, salmon gone" in one segment, so one "no" or "gone" covers it all. */
-const LIST = new RegExp(
-  `(?<![^\\s,.])(?:(?:${ALLERGEN}(?:(?:, ?(?:(?:and|or|nor) )?| (?:and|or|nor) )${ITEM})+|${ITEM}(?:, ?${ITEM}){2,})` +
-    `(?= [^,.]*(?:${RESTRICTION.source}|\\b(?:no|not|never|\\w+nt)\\b))` +
-    `|${ITEM}(?:, ?${ITEM})*,? (?:and|or|nor) ${ITEM}(?![^\\s,.]))`,
-  "g",
-);
+const ITEM_FIRST = new RegExp(`^(?:(?:and|or|the|any) )*${ITEM}(?![^\\s,.])`);
+/** Keeps "pork, venison or salmon" in one segment, so one "no" or "gone" covers it all. */
+const LIST = new RegExp(`(?<![^\\s,.])${ITEM}(?:, ?${ITEM})*,? (?:and|or|nor) ${ITEM}(?![^\\s,.])`, "g");
 
 /** "eggless", "glutenfree". "Meatless" is a diet. */
 const EATEN_WITHOUT = new RegExp(`\\b(?!meatless)(${FOOD})(?:less|free)\\b`, "g");
@@ -280,6 +277,7 @@ export function readPreferences(input: string): Preferences {
   let foodSinceNo = false;
   let lastOut = false;
   let unread = false;
+  let wished = false; // The segment before asked for something, or only named it.
   for (const segment of segments) {
     const isList = MORE_OF_THE_LIST.test(segment);
     const newRequest = NEW_REQUEST.test(segment) || hasPositive.test(segment);
@@ -290,6 +288,9 @@ export function readPreferences(input: string): Preferences {
     if (!segment || startsOver || (!carriesOn && hasFood.test(segment))) mood = undefined;
     const allOut = RESTRICTION.test(segment) || ENDS_IN_NO.test(segment);
     let unknown = false;
+    // "Milk, nuts are not for me" may rule out the milk too. It is read as a wish, so say that part may be missed.
+    if (wished && allOut && ITEM_FIRST.test(segment) && RESTRICTION.exec(segment)?.index !== 0) unread = true;
+    wished &&= isList; // "Milk, eggs, nuts are not for me".
 
     for (const { 0: word, 1: no, 2: yes, 3: food, 4: cuisine, index } of segment.matchAll(WORDS)) {
       const joined = /\b(?:and|or|nor) (?:any )?$/.test(segment.slice(0, index));
@@ -307,15 +308,18 @@ export function readPreferences(input: string): Preferences {
         addAll(out ? exclude : like, out && isNut.test(food) ? ["nuts"] : FOODS.get(food)!);
         foodSinceNo = true;
         lastOut = out;
+        wished ||= !out;
       } else if (cuisine) {
         // "No nuts, Italian" wants Italian. "No Thai, Indian" and "no fish or Thai" want neither.
         lastOut = mood === "no" && (!foodSinceNo || (joined && lastOut));
         addAll(lastOut ? exclude : like, CUISINE_WORDS[cuisine]);
-      } else if (allOut || afterNo || mood === "no" || (restricted && !(mood === "yes" && likesCount))) {
-        const read = PLAIN.test(word) || RESTRICTION.test(word) || (MADE.test(word) && hasFood.test(segment));
-        if (!read && /\p{L}/u.test(word)) unknown = lastOut = true;
+      } else if (isUnknown(word) && !(MADE.test(word) && hasFood.test(segment))) {
+        const inRule = allOut || afterNo || mood === "no" || (restricted && !(mood === "yes" && likesCount));
+        if (inRule) unknown = lastOut = true;
+        else wished = true;
       }
     }
+    if (NEW_REQUEST.test(segment)) wished = false; // "Quick pasta, nuts are not for me".
     if (unknown) unread = foodSinceNo = true;
     if (startsOver) mood = undefined; // "No more than 30 minutes, pasta".
   }

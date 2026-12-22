@@ -26,7 +26,7 @@ npm run dev:demo
 
 Open <http://localhost:5173/apps/meal-planner/>.
 
-The demo reads simple preferences only, and says how it read them. If you name nuts, dairy, eggs, gluten, soy, sesame or shellfish, it leaves them out unless you clearly say you like them. If you mention an allergy or another restriction, it does the same with every food you name. "Nut-free" rules out nuts only. Don't rely on it for allergies.
+The demo reads simple preferences only, and says how it read them. If you name nuts, dairy, eggs, gluten, soy, sesame or shellfish, it leaves them out unless you clearly say you like them. If you mention an allergy or another restriction, it does the same with every food it knows, and tells you when it didn't recognize part of the restriction. "Nut-free" rules out nuts only. Don't rely on it for allergies.
 
 ## Run the real version
 
@@ -44,7 +44,7 @@ The demo reads simple preferences only, and says how it read them. If you name n
 
 3. Open <http://localhost:5001>.
 
-Each plan or swap makes one OpenAI request, which your account pays for. The server prints the model and token counts of each request, and never your preferences or key. It accepts connections from your own computer only, because it has no login. Git ignores `.env`.
+Each plan or swap makes one OpenAI request, or two if the first fails. Your account pays for them. The server prints the model and token counts of each request, and never your preferences or key. It accepts connections from your own computer only, because it has no login. Git ignores `.env`.
 
 To run the built version instead, run `npm run build` before `npm start`. Do this again after `npm run build:demo`, because both builds write to `dist/public`.
 

@@ -67,6 +67,7 @@ test("does every main action with no server", async ({ page, hosts }) => {
   await expect(page.getByText(DEMO_LABEL)).toBeVisible();
 
   await ui.plan(7, "vegetarian");
+  await expect(ui.toast("Read as: vegetarian.")).toBeVisible();
   await expect(ui.names).toHaveCount(7);
   await ui.expectSearchLinks();
   const shown = await ui.names.allTextContents();

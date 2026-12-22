@@ -28,6 +28,7 @@ const BREAKS_DIET: Record<string, string[]> = {
 
 const byName = new Map(sampleMeals.map((meal) => [meal.mealName, meal]));
 const hasNone = (meal: SampleMeal, foods: string[]) => !meal.ingredients.some((food) => foods.includes(food));
+const has = (meal: SampleMeal, ...foods: string[]) => !hasNone(meal, foods);
 const suits = (diet: string) => (meal: SampleMeal) => hasNone(meal, BREAKS_DIET[diet]);
 const isQuick = (meal: SampleMeal) => meal.minutes <= 30;
 
@@ -92,6 +93,70 @@ describe("the demo's hard rules", () => {
     }
   });
 
+  // Allergy and dislike wordings that share no single phrase. Each asks for a full plan, so an empty one cannot pass.
+  it.each<[string, string[]]>([
+    ["Allergy: nuts", NUTS],
+    ["Allergic: nuts, dairy", [...NUTS, ...DAIRY]],
+    ["Allergens: peanuts", NUTS],
+    ["Dietary restrictions: nuts", NUTS],
+    ["allergy - nuts", NUTS],
+    ["nuts", NUTS],
+    ["nuts are off limits", NUTS],
+    ["shouldn't have dairy", DAIRY],
+    ["cannot contain nuts", NUTS],
+    ["zero nuts", NUTS],
+    ["anaphylactic to shellfish", SHELLFISH],
+    ["I get sick from dairy", DAIRY],
+    ["can't do nuts", NUTS],
+    ["nuts make me ill", NUTS],
+    ["nut-free please", NUTS],
+    ["problems with dairy", DAIRY],
+    ["want nuts gone", NUTS],
+    ["want nut, egg and dairy free dinners", [...NUTS, ...EGG, ...DAIRY]],
+    ["love cheese, nuts not allowed", NUTS],
+    ["I love peanuts but I'm allergic", NUTS],
+    ["I love cheese but can't eat it", ["cheese"]],
+    ["don't particularly love nuts", NUTS],
+    ["avoid nuts like cashews or peanuts", NUTS],
+    ["Allergy: shrimp", ["shrimp"]],
+    ["allergic to walnuts", NUTS],
+    ["no mushrooms", ["mushrooms"]],
+    ["want nuts left out", NUTS],
+    ["prefer nuts excluded", NUTS],
+    ["I'd like the eggs taken out", EGG],
+    ["want dairy kept out", DAIRY],
+    ["fish is not for me", FISH],
+    ["cheese doesn't agree with me", ["cheese"]],
+    ["shrimp is a no-go", ["shrimp"]],
+  ])("leave out what %j rules out", (preferences, foods) => {
+    for (const seed of SEEDS) {
+      const { meals } = plan(preferences, 7, seed);
+      expect(meals).toHaveLength(7);
+      expect(meals.filter((meal) => !hasNone(meal, foods)).map((meal) => meal.mealName)).toEqual([]);
+    }
+  });
+
+  // One dinner, so the food must be ranked first: most seven-dinner plans hold it by chance.
+  it.each<[string, (meal: SampleMeal) => boolean]>([
+    ["quick pasta", (meal) => has(meal, "pasta") && isQuick(meal)],
+    ["pasta with shrimp", (meal) => has(meal, "pasta") && has(meal, "shrimp")],
+    ["Likes: Thai, shrimp", (meal) => meal.cuisine === "Thai" && has(meal, "shrimp")],
+    ["I'll have fish tacos", (meal) => has(meal, ...FISH)],
+    ["cheese", (meal) => has(meal, "cheese")],
+    ["love fish tacos", (meal) => has(meal, ...FISH)],
+    ["more shrimp", (meal) => has(meal, "shrimp")],
+    ["I like peanut noodles, no dairy", (meal) => has(meal, "peanuts") && hasNone(meal, DAIRY)],
+    ["love fish, dairy free", (meal) => has(meal, ...FISH) && hasNone(meal, DAIRY)],
+    ["Allergies: none, love fish", (meal) => has(meal, ...FISH)],
+    [pageExample(), (meal) => ["Italian", "Mexican"].includes(meal.cuisine)],
+  ])("offer first what %j asks for", (preferences, suitsWish) => {
+    for (const seed of SEEDS) {
+      const { meals } = plan(preferences, 1, seed);
+      expect(meals).toHaveLength(1);
+      expect(suitsWish(meals[0]), meals[0].mealName).toBe(true);
+    }
+  });
+
   it("keep a wish that follows an exclusion", () => {
     const italian = sampleMeals.filter((meal) => meal.cuisine === "Italian" && hasNone(meal, NUTS));
     for (const seed of SEEDS) {
@@ -110,6 +175,28 @@ describe("the demo's hard rules", () => {
     for (const food of foods) {
       expect(offered.some((meal) => (meal.ingredients as string[]).includes(food)), food).toBe(true);
     }
+  });
+});
+
+describe("the demo's message", () => {
+  it.each([
+    ["vegetarian, no nuts, quick", "Read as: vegetarian, no nuts, 30 minutes or less."],
+    ["halal", "This demo can't check: halal."],
+    ["kosher, no nuts", "Read as: no nuts. This demo can't check: kosher."],
+    ["low carb", "This demo can't check: low-carb."],
+    ["love Italian", undefined],
+    ["", undefined],
+  ])("for %j is %j", (preferences, message) => {
+    expect(plan(preferences, 3).message).toBe(message);
+  });
+
+  it("names the rules when no meal fits", () => {
+    expect(plan("vegan, no beans, rice or pasta", 1).message).toContain("Read as: vegan, no beans, no rice, no pasta.");
+  });
+
+  it("does not take a diet it cannot check as a wish for carbs", () => {
+    const first = (preferences: string) => SEEDS.map((seed) => plan(preferences, 1, seed).meals[0].mealName);
+    expect(first("low carb")).toEqual(first(""));
   });
 });
 

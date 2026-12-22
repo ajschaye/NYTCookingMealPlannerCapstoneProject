@@ -1,7 +1,8 @@
 import { expect, type Page } from "@playwright/test";
 
 export const NOTE = "Unofficial concept, not affiliated with The New York Times.";
-export const DEMO_LABEL = "Demo: these are saved sample meals, not live AI.";
+export const DEMO_LABEL =
+  "Demo: these are saved sample meals, not live AI. It reads simple preferences only, so don't rely on it for allergies.";
 
 /** The page as a visitor uses it. */
 export function planner(page: Page) {

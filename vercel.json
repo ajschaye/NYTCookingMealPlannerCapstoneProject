@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "npm run build:demo",
+  "outputDirectory": "dist/public",
+  "rewrites": [
+    { "source": "/apps/meal-planner", "destination": "/" },
+    { "source": "/apps/meal-planner/:path(.*)", "destination": "/:path" }
+  ]
+}

@@ -3,6 +3,8 @@ import react from "@vitejs/plugin-react";
 import path from "path";
 
 export default defineConfig({
+  // The demo is served under the personal site, so its files are linked from that path.
+  base: process.env.VITE_DEMO_MODE === "true" ? "/apps/meal-planner/" : "/",
   plugins: [react()],
   resolve: {
     alias: {

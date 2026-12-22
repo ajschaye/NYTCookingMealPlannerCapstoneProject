@@ -109,7 +109,7 @@ export default function DinnerPlanner() {
 
       console.log('Thumbs down feedback:', {
         mealIndex: selectedMealForFeedback,
-        mealName: meals[selectedMealForFeedback]?.mealName || meals[selectedMealForFeedback]?.name,
+        mealName: meals[selectedMealForFeedback]?.mealName,
         feedback: feedbackText
       });
 
@@ -142,7 +142,6 @@ export default function DinnerPlanner() {
     defaultValues: {
       dinnerCount: undefined,
       preferences: "",
-      timestamp: new Date().toISOString(),
     },
   });
 
@@ -345,8 +344,7 @@ export default function DinnerPlanner() {
       const data: DinnerPlanRequest = {
         dinnerCount: 1,
         preferences,
-        timestamp: new Date().toISOString(),
-      };
+        };
       const response = await apiRequest("POST", "/api/plan-dinners", data);
       return { mealIndex, data: await response.json() };
     },
@@ -649,11 +647,11 @@ export default function DinnerPlanner() {
                                 rel="noopener noreferrer"
                                 className="text-lg font-bold text-red-600 hover:text-red-700 hover:underline cursor-pointer"
                               >
-                                {meal.mealName || meal.name}
+                                {meal.mealName}
                               </a>
                             ) : (
                               <h3 className="text-lg font-bold text-red-600">
-                                {meal.mealName || meal.name}
+                                {meal.mealName}
                               </h3>
                             )}
                           </div>
@@ -676,20 +674,13 @@ export default function DinnerPlanner() {
                             </p>
                           )}
 
-                          {/* Description fallback if no reason */}
-                          {!meal.reason && meal.description && (
-                            <p className="text-sm text-gray-700 leading-relaxed">
-                              {meal.description}
-                            </p>
-                          )}
-
                           {/* Action Icons in bottom right */}
                           <div className="flex justify-end items-center gap-3 mt-4">
                             <button
                               className="p-2 rounded-full hover:bg-gray-100 transition-colors"
                               onClick={() => {
                                 toggleLikedMeal(index);
-                                console.log('Thumbs up:', meal.mealName || meal.name);
+                                console.log('Thumbs up:', meal.mealName);
                               }}
                               title="Thumbs up"
                             >

@@ -91,6 +91,6 @@ The first version planned dinners through an n8n workflow. It is kept at the git
 ## Security check, December 2026
 
 - **Packages:** `npm audit`, which covers the development packages too, went from 34 known vulnerabilities to 0.
-- **Built files:** a search of both builds for secrets (OpenAI keys, the key setting and private service addresses) found none.
+- **Built files:** a search of both builds for secrets (OpenAI keys, the key setting and the addresses of the AI services it has used) found none.
 
 Nothing else was checked. CI repeats the search of the built files on every pull request, but not the audit.

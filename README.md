@@ -26,7 +26,7 @@ npm run dev:demo
 
 Open <http://localhost:5173/apps/meal-planner/>.
 
-The demo reads simple preferences only, and says how it read them. If you name nuts, dairy, eggs, gluten, soy, sesame or shellfish, it leaves them out unless you clearly say you like them. If you mention an allergy or another restriction, it does the same with every food you name. Don't rely on it for allergies.
+The demo reads simple preferences only, and says how it read them. If you name nuts, dairy, eggs, gluten, soy, sesame or shellfish, it leaves them out unless you clearly say you like them. If you mention an allergy or another restriction, it does the same with every food you name. "Nut-free" rules out nuts only. Don't rely on it for allergies.
 
 ## Run the real version
 
@@ -87,3 +87,10 @@ The demo works at the project's own address and at `/apps/meal-planner`. To serv
 - `client/src/pages/dinner-planner.tsx`: the page
 
 The first version planned dinners through an n8n workflow. It is kept at the git tag `n8n-version`.
+
+## Security check, December 2026
+
+- **Packages:** `npm audit`, which covers the development packages too, went from 34 known vulnerabilities to 0.
+- **Built files:** a search of both builds for secrets (OpenAI keys, the key setting and private service addresses) found none.
+
+Nothing else was checked. CI repeats the search of the built files on every pull request, but not the audit.

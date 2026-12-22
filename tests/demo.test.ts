@@ -148,6 +148,10 @@ describe("the demo's hard rules", () => {
     ["I like peanut noodles, no dairy", (meal) => has(meal, "peanuts") && hasNone(meal, DAIRY)],
     ["love fish, dairy free", (meal) => has(meal, ...FISH) && hasNone(meal, DAIRY)],
     ["Allergies: none, love fish", (meal) => has(meal, ...FISH)],
+    ["quick pasta, nut-free", (meal) => has(meal, "pasta") && isQuick(meal) && hasNone(meal, NUTS)],
+    ["feel free to add fish", (meal) => has(meal, ...FISH)],
+    ["pasta, dairy-free", (meal) => has(meal, "pasta") && hasNone(meal, DAIRY)],
+    ["chicken, gluten free", (meal) => has(meal, "chicken") && hasNone(meal, GLUTEN)],
     [pageExample(), (meal) => ["Italian", "Mexican"].includes(meal.cuisine)],
   ])("offer first what %j asks for", (preferences, suitsWish) => {
     for (const seed of SEEDS) {
@@ -181,6 +185,9 @@ describe("the demo's hard rules", () => {
 describe("the demo's message", () => {
   it.each([
     ["vegetarian, no nuts, quick", "Read as: vegetarian, no nuts, 30 minutes or less."],
+    // No sample meal is quick, gluten-free and has chicken, so only the reading can show that chicken is not ruled out.
+    ["quick chicken, gluten free", "Read as: no gluten, 30 minutes or less."],
+    ["gluten-free pasta", "Read as: no gluten."],
     ["halal", "This demo can't check: halal."],
     ["kosher, no nuts", "Read as: no nuts. This demo can't check: kosher."],
     ["low carb", "This demo can't check: low-carb."],

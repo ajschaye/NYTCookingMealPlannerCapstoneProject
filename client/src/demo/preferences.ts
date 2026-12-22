@@ -84,9 +84,8 @@ const OTHER_FOODS = [
   "scallop", "squid", "steak", "sugar", "tuna", "turkey", "veal", "vinegar", "walnut", "zucchini",
 ];
 
-const escape = (word: string) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const alternatives = (words: string[]) =>
-  [...words].sort((a, b) => b.length - a.length).map(escape).join("|");
+/** The words are plain letters and spaces, so they need no escaping. */
+const alternatives = (words: string[]) => [...words].sort((a, b) => b.length - a.length).join("|");
 
 /** Each food word, in singular and plural, with the ingredients or groups it means. */
 const FOODS = new Map<string, string[]>();
@@ -112,7 +111,9 @@ const hasFood = new RegExp(`\\b(?:${FOOD})\\b`);
 const isNut = new RegExp(`^${NUT}$`);
 const isAllergen = new RegExp(`^${ALLERGEN}$`);
 /** Keeps "nut, egg and dairy free" in one segment. */
-const ALLERGEN_LIST = new RegExp(`\\b(${ALLERGEN})(?: free)?, ?(?:and |or )?(?=${ALLERGEN}\\b)`, "g");
+const ALLERGEN_LIST = new RegExp(`\\b(${ALLERGEN}), ?(?:and |or )?(?=${ALLERGEN}\\b)`, "g");
+/** "Dairy free" and "fish, nut and dairy free" rule out those foods only, so each becomes a sentence of its own. */
+const FREE_OF = new RegExp(`\\b((?:(?:(?:${FOOD}), ?)*(?:${FOOD}),? (?:and|or) )*(?:${FOOD})) free\\b(?! (?:of|from)\\b)`, "g");
 
 // Phrases that hold a negative word but rule nothing out.
 const NOT_A_RULE = new RegExp(
@@ -126,7 +127,7 @@ const NOT_A_RULE = new RegExp(
 
 /** Rules out every food in its segment, on either side. Anywhere in the text, it makes other foods need a positive word. */
 const RESTRICTION = new RegExp(
-  "\\b(?:(?:allerg|intoleran|sensitiv|anaphyla|restrict|avoid)[a-z]*|free|cant|cannot|can not|shouldnt|should not|ill|sick(?! of)|" +
+  "\\b(?:(?:allerg|intoleran|sensitiv|anaphyla|restrict|avoid)[a-z]*|cant|cannot|can not|shouldnt|should not|ill|sick(?! of)|" +
     "unwell|hives|rash|reactions?|upsets?|problems?|issues?|trouble|off limits|not allowed|banned|forbidden|gone|removed)\\b",
 );
 /** "I'm allergic", "can't eat it": a restriction on foods named earlier. */
@@ -146,7 +147,7 @@ const AFTER_LIKED = new RegExp(
 
 const NEGATIVE =
   "no|not|non|nor|never|nothing|none|zero|without|except|excluding|minus|sans|skip|less|fewer|hat(?:e|es|ing)|dislik(?:e|es|ing)|" +
-  "(?:do|does|did|is|are|wo|would)nt|avoid(?:ing)?|cant|cannot|allergic|away from|clear of|cut out|leave out|hold the|" +
+  "(?:do|does|did|is|are|wo|would)nt|avoid(?:ing)?|cant|cannot|allergic|away from|clear of|cut out|leave out|hold the|free of|free from|" +
   "(?:sick|tired) of|used to|instead of|rather than";
 const POSITIVE =
   "lov(?:e|es|ing)|ador(?:e|es)|crav(?:e|es|ing)|enjoys?|prefers?|wants?|likes|favou?rites?|fans? of|fond of|mood for|more|extra|" +
@@ -214,7 +215,7 @@ export function readPreferences(input: string): Preferences {
     });
   }
 
-  rules = rules.replace(NOT_A_RULE, ".").replace(ALLERGEN_LIST, "$1 and ");
+  rules = rules.replace(NOT_A_RULE, ".").replace(ALLERGEN_LIST, "$1 and ").replace(FREE_OF, ". no $1.");
   const restricted = RESTRICTION.test(rules);
   const segments = rules.split(".").flatMap((sentence) => ["", ...sentence.split(SEGMENT_END)]).map((part) => part.trim());
   // "I love peanuts but I'm allergic": no food can be told to be safe, so none counts as liked.
@@ -223,13 +224,12 @@ export function readPreferences(input: string): Preferences {
   let mood: "no" | "yes" | undefined;
   let foodSinceNo = false;
   for (const segment of segments) {
-    const words = [...segment.matchAll(WORDS)];
     const isList = MORE_OF_THE_LIST.test(segment);
     const startsOver = !hasFood.test(segment) && NEW_REQUEST.test(segment);
     if (!segment || startsOver || (!isList && hasFood.test(segment))) mood = undefined;
     const allOut = RESTRICTION.test(segment) || ENDS_IN_NO.test(segment);
 
-    for (const { 0: word, 1: no, 2: yes, 3: food, 4: cuisine, index } of words) {
+    for (const { 0: word, 1: no, 2: yes, 3: food, 4: cuisine, index } of segment.matchAll(WORDS)) {
       if (no) {
         mood = "no";
         foodSinceNo = false;

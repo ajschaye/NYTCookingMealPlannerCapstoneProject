@@ -10,6 +10,7 @@ const SHELLFISH = ["shrimp"];
 const DAIRY = ["butter", "cheese", "cream", "milk", "yogurt"];
 const EGG = ["egg", "mayonnaise"];
 const NUTS = ["peanuts", "pine nuts"];
+const SOY = ["miso", "soy sauce", "tofu"];
 const GLUTEN = ["bread", "flour", "flour tortillas", "miso", "pasta", "soy sauce"];
 const NONE_OF_THESE = [
   "avocado", "basil", "bean sprouts", "bell pepper", "black beans", "broccoli", "butternut squash", "cabbage", "carrot",
@@ -128,6 +129,20 @@ describe("the demo's hard rules", () => {
     ["fish is not for me", FISH],
     ["cheese doesn't agree with me", ["cheese"]],
     ["shrimp is a no-go", ["shrimp"]],
+    ["allergic to soybeans", SOY],
+    ["allergic to buttermilk", DAIRY],
+    ["allergic to treenuts", NUTS],
+    ["allergic to pinenuts", NUTS],
+    ["allergic to groundnuts", NUTS],
+    ["allergic to shell fish", SHELLFISH],
+    ["want nut-free, dairy", [...NUTS, ...DAIRY]],
+    ["want nut free, eggs", [...NUTS, ...EGG]],
+    ["mushroom-free please", ["mushrooms"]],
+    ["free from mushrooms", ["mushrooms"]],
+    ["no kiwi, leeks or shrimp", ["shrimp"]],
+    ["I don't eat pork, venison or salmon", ["bacon", "salmon"]],
+    ["no bell peppers, leeks or mushrooms", ["bell pepper", "mushrooms"]],
+    ["want nuts, eggs, shrimp gone", [...NUTS, ...EGG, "shrimp"]],
   ])("leave out what %j rules out", (preferences, foods) => {
     for (const seed of SEEDS) {
       const { meals } = plan(preferences, 7, seed);
@@ -152,6 +167,8 @@ describe("the demo's hard rules", () => {
     ["feel free to add fish", (meal) => has(meal, ...FISH)],
     ["pasta, dairy-free", (meal) => has(meal, "pasta") && hasNone(meal, DAIRY)],
     ["chicken, gluten free", (meal) => has(meal, "chicken") && hasNone(meal, GLUTEN)],
+    ["no nuts, Italian", (meal) => meal.cuisine === "Italian" && hasNone(meal, NUTS)],
+    ["no nuts, Italian or Mexican", (meal) => ["Italian", "Mexican"].includes(meal.cuisine) && hasNone(meal, NUTS)],
     [pageExample(), (meal) => ["Italian", "Mexican"].includes(meal.cuisine)],
   ])("offer first what %j asks for", (preferences, suitsWish) => {
     for (const seed of SEEDS) {
@@ -183,6 +200,8 @@ describe("the demo's hard rules", () => {
 });
 
 describe("the demo's message", () => {
+  const NOT_RECOGNIZED = "This demo didn't recognize part of your allergy or restriction.";
+
   it.each([
     ["vegetarian, no nuts, quick", "Read as: vegetarian, no nuts, 30 minutes or less."],
     // No sample meal is quick, gluten-free and has chicken, so only the reading can show that chicken is not ruled out.
@@ -191,6 +210,17 @@ describe("the demo's message", () => {
     ["halal", "This demo can't check: halal."],
     ["kosher, no nuts", "Read as: no nuts. This demo can't check: kosher."],
     ["low carb", "This demo can't check: low-carb."],
+    ["allergic to legumes", NOT_RECOGNIZED],
+    ["kiwi-free", NOT_RECOGNIZED],
+    ["I have allergies", NOT_RECOGNIZED],
+    ["allergic to nuts and legumes", `Read as: no nuts. ${NOT_RECOGNIZED}`],
+    ["no kiwi, leeks or shrimp", `Read as: no shrimp. ${NOT_RECOGNIZED}`],
+    ["no chicken or Mexican food", "Read as: no chicken, no Mexican."],
+    ["no fish or Thai", "Read as: no fish, no Thai."],
+    ["no nuts, Italian", "Read as: no nuts."],
+    ["no more than 30 minutes", "Read as: 30 minutes or less."],
+    ["1 hour and 15 minutes", "Read as: 75 minutes or less."],
+    ["no allergies", undefined],
     ["love Italian", undefined],
     ["", undefined],
   ])("for %j is %j", (preferences, message) => {
@@ -199,6 +229,12 @@ describe("the demo's message", () => {
 
   it("names the rules when no meal fits", () => {
     expect(plan("vegan, no beans, rice or pasta", 1).message).toContain("Read as: vegan, no beans, no rice, no pasta.");
+  });
+
+  it("says so when no meal fits and part of a restriction was not recognized", () => {
+    const { status, message } = plan("vegan, no beans, rice, pasta or legumes", 1);
+    expect(status).toBe(422);
+    expect(message).toContain(NOT_RECOGNIZED);
   });
 
   it("does not take a diet it cannot check as a wish for carbs", () => {

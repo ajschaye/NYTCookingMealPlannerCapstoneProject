@@ -10,6 +10,8 @@ export type Preferences = {
   maxMinutes?: number;
   /** Diets the sample meals hold no data for. */
   unchecked: string[];
+  /** Whether a restriction names something the demo does not know. */
+  unread: boolean;
 };
 
 const QUICK_MINUTES = 30;
@@ -47,6 +49,7 @@ for (const { cuisine } of sampleMeals) CUISINE_WORDS[cuisine.toLowerCase()] = [c
 const SYNONYMS: Record<string, string[]> = {
   "animal products": DIET_EXCLUSIONS.vegan,
   aubergine: ["eggplant"],
+  buttermilk: ["dairy"],
   casein: ["dairy"],
   coriander: ["cilantro"],
   crustacean: ["shellfish"],
@@ -54,6 +57,7 @@ const SYNONYMS: Record<string, string[]> = {
   chili: ["chile"],
   chilli: ["chile"],
   feta: ["cheese"],
+  groundnut: ["peanuts"],
   lactose: ["dairy"],
   mayo: ["mayonnaise"],
   milk: ["dairy"],
@@ -62,15 +66,20 @@ const SYNONYMS: Record<string, string[]> = {
   parmesan: ["cheese"],
   "peanut butter": ["peanuts"],
   pepper: ["bell pepper"],
+  pinenut: ["pine nuts"],
   prawn: ["shrimp"],
   scallion: ["onion"],
-  soya: ["soy"],
   seafood: ["fish", "shellfish"],
+  "shell fish": ["shellfish"],
+  "soy bean": ["soy"],
+  soya: ["soy"],
+  soybean: ["soy"],
   spaghetti: ["pasta"],
   spice: ["spicy"],
   "spicy food": ["spicy"],
   tahini: ["sesame"],
   tortilla: ["tortillas"],
+  treenut: ["tree nuts"],
   "red pepper": ["bell pepper"],
   "green pepper": ["bell pepper"],
   whey: ["dairy"],
@@ -104,17 +113,14 @@ for (const food of OTHER_FOODS) addFood(food, [food]);
 const FOOD = alternatives([...FOODS.keys()]);
 const CUISINE = alternatives(Object.keys(CUISINE_WORDS));
 
-const NUT = "(?:(?:tree |pine |brazil )?nut|peanut|almond|cashew|hazelnut|macadamia|pecan|pistachio|walnut)s?";
+const NUT = "(?:(?:(?:tree|pine|brazil) ?|ground)?nut|peanut|almond|cashew|hazelnut|macadamia|pecan|pistachio|walnut)s?";
 /** Foods left out when merely named. People name other foods, such as pasta and cheese, because they want them. */
-const ALLERGEN = `(?:${NUT}|dairy|lactose|eggs?|gluten|wheat|soya?|sesame|shellfish)`;
+const ALLERGEN = `(?:${NUT}|dairy|lactose|eggs?|gluten|wheat|soya?|soy ?beans?|sesame|shell ?fish)`;
 const hasFood = new RegExp(`\\b(?:${FOOD})\\b`);
 const isNut = new RegExp(`^${NUT}$`);
 const isAllergen = new RegExp(`^${ALLERGEN}$`);
 /** Keeps "nut, egg and dairy free" in one segment. */
 const ALLERGEN_LIST = new RegExp(`\\b(${ALLERGEN}), ?(?:and |or )?(?=${ALLERGEN}\\b)`, "g");
-/** "Dairy free" and "fish, nut and dairy free" rule out those foods only, so each becomes a sentence of its own. */
-const FREE_OF = new RegExp(`\\b((?:(?:(?:${FOOD}), ?)*(?:${FOOD}),? (?:and|or) )*(?:${FOOD})) free\\b(?! (?:of|from)\\b)`, "g");
-
 // Phrases that hold a negative word but rule nothing out.
 const NOT_A_RULE = new RegExp(
   "\\b(?:no|not any|without|dont have|do not have|zero) (?:any |dietary |food |particular |special |specific |known |real |other )*" +
@@ -127,8 +133,9 @@ const NOT_A_RULE = new RegExp(
 
 /** Rules out every food in its segment, on either side. Anywhere in the text, it makes other foods need a positive word. */
 const RESTRICTION = new RegExp(
-  "\\b(?:(?:allerg|intoleran|sensitiv|anaphyla|restrict|avoid)[a-z]*|cant|cannot|can not|shouldnt|should not|ill|sick(?! of)|" +
-    "unwell|hives|rash|reactions?|upsets?|problems?|issues?|trouble|off limits|not allowed|banned|forbidden|gone|removed)\\b",
+  "\\b(?:(?:all?erg|intoleran|sensitiv|anaphyla|restrict|avoid)[a-z]*|cant|cannot|can not|shouldnt|should not|ill|sick(?! of)|" +
+    "unwell|hives|rash|reactions?|upsets?|problems?|issues?|trouble|off limits|not allowed|banned|forbidden|gone|removed|excluded|react|reacts|kills?|" +
+    "(?:left|taken|kept|cut) out)\\b",
 );
 /** "I'm allergic", "can't eat it": a restriction on foods named earlier. */
 const POINTS_BACK = new RegExp(
@@ -147,12 +154,14 @@ const AFTER_LIKED = new RegExp(
 
 const NEGATIVE =
   "no|not|non|nor|never|nothing|none|zero|without|except|excluding|minus|sans|skip|less|fewer|hat(?:e|es|ing)|dislik(?:e|es|ing)|" +
-  "(?:do|does|did|is|are|wo|would)nt|avoid(?:ing)?|cant|cannot|allergic|away from|clear of|cut out|leave out|hold the|free of|free from|" +
+  "(?:do|does|did|is|are|wo|would)nt|exclude|omit|remove|leave off|avoid(?:ing)?|cant|cannot|allergic|away from|clear of|cut out|leave out|hold the|free of|free from|" +
   "(?:sick|tired) of|used to|instead of|rather than";
 const POSITIVE =
   "lov(?:e|es|ing)|ador(?:e|es)|crav(?:e|es|ing)|enjoys?|prefers?|wants?|likes|favou?rites?|fans? of|fond of|mood for|more|extra|" +
   "(?:lots|plenty) of|(?<=^|\\b(?:i|we|they|kids|would|id|also|really) )like"; // Not "nuts like cashews".
-const WORDS = new RegExp(`\\b(?:(${NEGATIVE})|(${POSITIVE})|(${FOOD})|(${CUISINE}))\\b`, "g");
+/** The last group is any other word. */
+const WORDS = new RegExp(`\\b(?:(${NEGATIVE})|(${POSITIVE})|(${FOOD})|(${CUISINE}))\\b|(\\S+)`, "g");
+const hasPositive = new RegExp(`\\b(?:${POSITIVE})\\b`);
 
 const SEGMENT_END = new RegExp(
   `[,.]|\\band (?=(?:i|im|am|we|my|have|has|quick|easy|simple|some|something|${NEGATIVE}|${POSITIVE}|sensitive|intolerant)\\b)`,
@@ -161,7 +170,42 @@ const SEGMENT_END = new RegExp(
 const LIST_ITEM = `(?:(?:any|the|all|raw|cooked|smoked|fried|fresh) )*(?:${FOOD}|${CUISINE})(?: products?)?`;
 const MORE_OF_THE_LIST = new RegExp(`^(?:(?:and|or|nor) )?${LIST_ITEM}(?: (?:and|or|nor) ${LIST_ITEM})*(?: please)?$`);
 /** A segment without food that starts a new request, so the list before it is over. */
-const NEW_REQUEST = new RegExp(`\\d|\\b(?:${DIET}|quick|fast|easy|simple|healthy|hours?|time|meals?|dinners?|recipes?)\\b`);
+const NEW_REQUEST_WORDS =
+  `${DIET}|quick(?:ly)?|fast|easy|simple|healthy|hearty|light|cozy|comfort|cheap|friendly|tasty|delicious|hours?|time|meals?|dinners?|recipes?`;
+const NEW_REQUEST = new RegExp(`\\d|\\b(?:${NEW_REQUEST_WORDS})\\b`);
+
+/** Words that name nothing to leave out. Any other word in a restriction is one the demo could not read. */
+const PLAIN_WORDS = [
+  "a about actually agree all allowed also am an and any anything are as at be because bit both can careful",
+  "completely contain containing contains cook cooking cut daughter day deadly diet dietary digest do does due eat",
+  "eating eats either else especially even ever every family feel food foods for from get gets getting give gives",
+  "go good got had half handle has have having he heard her high his hrs husband i id if ill im in ingredient",
+  "ingredients into is it its ive just keep kept kid kids kind last least leave left life like limits longer made",
+  "make makes many max maximum me min mins minute minutes more most much my need night nights of off on one only or",
+  "our out over own particularly partner person please product products protein really say serious severe severely",
+  "she should so some something son spend stand strict strictly such suffer take taken takes than thank thanks that",
+  "the their them then there these they thing things this those threatening to tolerate too touch trace traces try",
+  "type under us use very want was we week weeknight weeknights weeks well were when which who wife will wish with",
+  "would yes you your",
+].join(" ").replaceAll(" ", "|");
+const PLAIN = new RegExp(`^(?:${PLAIN_WORDS}|${NEW_REQUEST_WORDS})$`);
+/** Words that say how a food is made. Alone, as in "no fried food", the demo cannot read them. */
+const MADE = /^(?:raw|cooked|smoked|fried|fresh|grilled|baked|roasted|crispy|dish|dishes|sauces?|soups?|salads?|curry|curries|tacos?)$/;
+
+/** "Dairy free" and "fish, nut and dairy free" rule out those foods only, so each becomes a sentence of its own. */
+/** A food, or a word the demo does not know. The two must not overlap, or long lists take forever to match. */
+const ITEM = `(?:${FOOD}|(?!(?:${FOOD}|${PLAIN_WORDS}|${NEW_REQUEST_WORDS}|${NEGATIVE}|${POSITIVE}|${CUISINE})\\b)[^\\s,.]+)`;
+const FREE_OF = new RegExp(
+  `(?<![^\\s,.])((?:(?:${ITEM}, ?)*${ITEM},? (?:and|or) )*${ITEM}) free\\b(?! (?:of|from|to|range)\\b)`,
+  "g",
+);
+/** Keeps "pork, venison or salmon" and "nuts, shrimp, salmon gone" in one segment, so one "no" or "gone" covers it all. */
+const LIST = new RegExp(
+  `(?<![^\\s,.])(?:(?:${ALLERGEN}(?:(?:, ?(?:(?:and|or|nor) )?| (?:and|or|nor) )${ITEM})+|${ITEM}(?:, ?${ITEM}){2,})` +
+    `(?= [^,.]*(?:${RESTRICTION.source}|\\b(?:no|not|never|\\w+nt)\\b))` +
+    `|${ITEM}(?:, ?${ITEM})*,? (?:and|or|nor) ${ITEM}(?![^\\s,.]))`,
+  "g",
+);
 
 /** "eggless", "glutenfree". "Meatless" is a diet. */
 const EATEN_WITHOUT = new RegExp(`\\b(?!meatless)(${FOOD})(?:less|free)\\b`, "g");
@@ -179,15 +223,22 @@ function normalize(text: string): string {
     .replace(/\b(?:anything|everything|all) (?:but|except)\b/g, "no")
     .replace(/\b(?:but|though|although|however|because)\b/g, ".")
     .replace(/\s+/g, " ")
+    .replace(/\b(?:leave|keep|take) ([^.]+?) out\b/g, "no $1")
     .replace(/ ,/g, ",")
     .replace(EATEN_WITHOUT, "$1 free")
-    .replace(/\b(?:cant (?:get enough(?: of)?|live without)|dont mind)\b/g, "love")
+    .replace(/\b(?:cant (?:get enough(?: of)?|live without|wait for)|dont mind)\b/g, "love")
     .trim();
 }
 
 function readTimeLimit(text: string): number | undefined {
   const limits: number[] = [];
-  const spoken = text.replace(/\bhalf (?:an )?hour\b/g, "30 minutes").replace(/\b(?:an|one) hour\b/g, "1 hour");
+  const spoken = text
+    .replace(/\bhalf (?:an )?hour\b/g, "30 minutes")
+    .replace(/\b(?:an|one) hour\b/g, "1 hour")
+    .replace(
+      /\b(\d+) ?(?:hours?|hrs?),? (?:and )?(\d+) ?(?:minutes?|mins?)\b/g,
+      (_, hours, minutes) => `${Number(hours) * 60 + Number(minutes)} minutes`,
+    );
   const pattern =
     /(\b(?:no|not|never|dont have|cant spend) )?(\b(?:at least|more than|over|longer than) )?\b(\d+(?:\.\d+)?) ?(minutes?|mins?|hours?|hrs?)\b/g;
   for (const [, negative, atLeast, amount, unit] of spoken.matchAll(pattern)) {
@@ -215,7 +266,11 @@ export function readPreferences(input: string): Preferences {
     });
   }
 
-  rules = rules.replace(NOT_A_RULE, ".").replace(ALLERGEN_LIST, "$1 and ").replace(FREE_OF, ". no $1.");
+  rules = rules
+    .replace(NOT_A_RULE, ".")
+    .replace(ALLERGEN_LIST, "$1 and ")
+    .replace(FREE_OF, ". no $1.")
+    .replace(LIST, (list) => list.replace(/, ?/g, " and "));
   const restricted = RESTRICTION.test(rules);
   const segments = rules.split(".").flatMap((sentence) => ["", ...sentence.split(SEGMENT_END)]).map((part) => part.trim());
   // "I love peanuts but I'm allergic": no food can be told to be safe, so none counts as liked.
@@ -223,13 +278,21 @@ export function readPreferences(input: string): Preferences {
 
   let mood: "no" | "yes" | undefined;
   let foodSinceNo = false;
+  let lastOut = false;
+  let unread = false;
   for (const segment of segments) {
     const isList = MORE_OF_THE_LIST.test(segment);
+    const newRequest = NEW_REQUEST.test(segment) || hasPositive.test(segment);
     const startsOver = !hasFood.test(segment) && NEW_REQUEST.test(segment);
-    if (!segment || startsOver || (!isList && hasFood.test(segment))) mood = undefined;
+    const afterNo = mood === "no" && !newRequest;
+    // "No pork, wild boar or salmon": the "or" carries the "no" on past a word the demo does not know.
+    const carriesOn = isList || (afterNo && /\b(?:and|or|nor)\b/.test(segment));
+    if (!segment || startsOver || (!carriesOn && hasFood.test(segment))) mood = undefined;
     const allOut = RESTRICTION.test(segment) || ENDS_IN_NO.test(segment);
+    let unknown = false;
 
     for (const { 0: word, 1: no, 2: yes, 3: food, 4: cuisine, index } of segment.matchAll(WORDS)) {
+      const joined = /\b(?:and|or|nor) (?:any )?$/.test(segment.slice(0, index));
       if (no) {
         mood = "no";
         foodSinceNo = false;
@@ -243,19 +306,28 @@ export function readPreferences(input: string): Preferences {
         // Someone allergic to walnuts should not get pine nuts.
         addAll(out ? exclude : like, out && isNut.test(food) ? ["nuts"] : FOODS.get(food)!);
         foodSinceNo = true;
-      } else {
-        // "No nuts, Italian" wants Italian, and "no Thai, Indian" wants neither.
-        addAll(mood === "no" && !foodSinceNo ? exclude : like, CUISINE_WORDS[cuisine]);
+        lastOut = out;
+      } else if (cuisine) {
+        // "No nuts, Italian" wants Italian. "No Thai, Indian" and "no fish or Thai" want neither.
+        lastOut = mood === "no" && (!foodSinceNo || (joined && lastOut));
+        addAll(lastOut ? exclude : like, CUISINE_WORDS[cuisine]);
+      } else if (allOut || afterNo || mood === "no" || (restricted && !(mood === "yes" && likesCount))) {
+        const read = PLAIN.test(word) || RESTRICTION.test(word) || (MADE.test(word) && hasFood.test(segment));
+        if (!read && /\p{L}/u.test(word)) unknown = lastOut = true;
       }
     }
+    if (unknown) unread = foodSinceNo = true;
     if (startsOver) mood = undefined; // "No more than 30 minutes, pasta".
   }
 
-  return { diets, exclude, like, maxMinutes: readTimeLimit(text), unchecked: [...unchecked] };
+  const maxMinutes = readTimeLimit(text);
+  // "I have allergies" names nothing at all.
+  if (restricted && !exclude.size && !diets.length && !unchecked.size && !/\d/.test(text)) unread = true;
+  return { diets, exclude, like, maxMinutes, unchecked: [...unchecked], unread };
 }
 
 /** Says which rules were read, so a visitor can see a misreading. */
-export function describeReading({ diets, exclude, maxMinutes, unchecked }: Preferences): string[] {
+export function describeReading({ diets, exclude, maxMinutes, unchecked, unread }: Preferences): string[] {
   const rules = [
     ...diets,
     ...[...exclude].map((name) => `no ${name}`),
@@ -264,5 +336,6 @@ export function describeReading({ diets, exclude, maxMinutes, unchecked }: Prefe
   return [
     ...(rules.length ? [`Read as: ${rules.join(", ")}.`] : []),
     ...(unchecked.length ? [`This demo can't check: ${unchecked.join(", ")}.`] : []),
+    ...(unread ? ["This demo didn't recognize part of your allergy or restriction."] : []),
   ];
 }

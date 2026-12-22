@@ -86,7 +86,7 @@ describe("the demo's hard rules", () => {
     for (const seed of SEEDS) {
       const { status, message, meals } = plan(preferences, count, seed);
       expect(status).toBe(200);
-      expect(message).toBeUndefined();
+      expect(message).toMatch(/^Read as: [^.]+\.$/);
       expect(meals).toHaveLength(count);
       expect(meals.filter((meal) => !obeys(meal)).map((meal) => meal.mealName)).toEqual([]);
     }

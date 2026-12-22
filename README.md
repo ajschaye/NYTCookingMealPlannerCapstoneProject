@@ -26,7 +26,7 @@ npm run dev:demo
 
 Open <http://localhost:5173/apps/meal-planner/>.
 
-The demo reads simple preferences only, and says how it read them. It leaves out any common allergen you mention, unless you clearly say you like it. Don't rely on it for allergies.
+The demo reads simple preferences only, and says how it read them. If you name nuts, dairy, eggs, gluten, soy, sesame or shellfish, it leaves them out unless you clearly say you like them. If you mention an allergy or another restriction, it does the same with every food you name. Don't rely on it for allergies.
 
 ## Run the real version
 

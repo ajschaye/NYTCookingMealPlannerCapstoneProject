@@ -39,3 +39,11 @@ jobs:
           test -f dist/public/index.html
           if grep -rnaoE "$FORBIDDEN" dist/public; then exit 1; fi
       - run: npm run test:e2e -- --project=demo
+
+      # Last, because it removes the test tools. The server must start without the dev dependencies.
+      - name: Start the built server without dev dependencies or a key
+        run: |
+          npm prune --omit=dev
+          npm start &
+          curl -fsS --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:5001/api/health |
+            grep '"aiConfigured":false'

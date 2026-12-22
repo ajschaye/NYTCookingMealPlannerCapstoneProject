@@ -40,7 +40,7 @@ export type Meal = z.infer<typeof mealSchema>;
 export type DinnerPlanResponse = {
   success: true;
   meals: Meal[];
-  /** Set when the plan differs from what was asked, such as fewer meals. */
+  /** Set when there is something to say about the plan, such as fewer meals than asked. */
   message?: string;
 };
 

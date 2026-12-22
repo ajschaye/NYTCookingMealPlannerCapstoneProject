@@ -26,6 +26,8 @@ npm run dev:demo
 
 Open <http://localhost:5173/apps/meal-planner/>.
 
+The demo reads simple preferences only, and says how it read them. It leaves out any common allergen you mention, unless you clearly say you like it. Don't rely on it for allergies.
+
 ## Run the real version
 
 1. Create a file named `.env` in this folder, with your key:

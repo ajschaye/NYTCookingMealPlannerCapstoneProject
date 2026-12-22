@@ -8,7 +8,7 @@ import {
   type DinnerPlanResponse,
 } from "@shared/schema";
 import { sampleMeals, tagsOf, type SampleMeal } from "./meals";
-import { readPreferences, type Preferences } from "./preferences";
+import { describeReading, readPreferences, type Preferences } from "./preferences";
 
 export type DemoReply =
   | { status: 200; body: DinnerPlanResponse }
@@ -49,6 +49,7 @@ export function planSampleDinners(data: unknown, random: () => number = Math.ran
 
   const { dinnerCount, preferences: text = "", avoidMeals = [] } = request.data;
   const preferences = readPreferences(text);
+  const reading = describeReading(preferences);
   const { maxMinutes = Infinity } = preferences;
   const avoid = new Set(avoidMeals.map(mealKey));
 
@@ -59,7 +60,7 @@ export function planSampleDinners(data: unknown, random: () => number = Math.ran
     const message = avoid.size
       ? "No other sample meal fits these preferences. Try changing them."
       : "No sample meal fits these preferences. Try changing them.";
-    return { status: 422, body: { success: false, message } };
+    return { status: 422, body: { success: false, message: [message, ...reading].join(" ") } };
   }
 
   const inTime = pick(allowed.filter((meal) => meal.minutes <= maxMinutes), dinnerCount, preferences, random);
@@ -69,7 +70,7 @@ export function planSampleDinners(data: unknown, random: () => number = Math.ran
     .slice(0, dinnerCount - inTime.length);
   const meals = [...inTime, ...slower];
 
-  const notes: string[] = [];
+  const notes = [...reading];
   if (meals.length < dinnerCount) {
     notes.push(`Only ${meals.length} sample meal${meals.length === 1 ? " fits" : "s fit"} these preferences.`);
   }

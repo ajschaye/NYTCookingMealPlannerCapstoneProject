@@ -262,7 +262,8 @@ export default function DinnerPlanner() {
             </p>
             {import.meta.env.VITE_DEMO_MODE === "true" && (
               <p className="mt-1 text-sm font-medium" style={{ color: "var(--text-primary)" }}>
-                Demo: these are saved sample meals, not live AI.
+                Demo: these are saved sample meals, not live AI. It reads simple preferences only, so don't rely on it for
+                allergies.
               </p>
             )}
           </CardContent>

@@ -134,8 +134,15 @@ const POINTS_BACK = new RegExp(
   `${RESTRICTION.source}(?: to)?(?: (?:eat|have|do|tolerate|stand|handle|digest))?(?: (?:it|them|those|that|either|both))?$`,
 );
 
-/** "Fish? No thanks." */
-const ENDS_IN_NO = /\b(?:no|nope|never|none)(?: thanks| thank you| please)?$/;
+/** "Fish? No thanks", "fish is not for me". Not "pasta without capers". */
+const ENDS_IN_NO = new RegExp(
+  `\\b(?:(?:no|nope|none)(?: thanks| thank you| please| go)?$|(?:not|never|(?:do|does|is|are|wo)nt)\\b(?!.*\\b(?:${FOOD}|${CUISINE})\\b))`,
+);
+/** What may follow an allergen that is liked: "love egg dishes", but not "want eggs taken out". */
+const AFTER_LIKED = new RegExp(
+  `\\b(?:${FOOD}|${CUISINE}|and|or|with|please|too|dish|dishes|meals?|dinners?|recipes?|foods?|salads?|soups?|sauces?|curry|curries|tacos?)\\b`,
+  "g",
+);
 
 const NEGATIVE =
   "no|not|non|nor|never|nothing|none|zero|without|except|excluding|minus|sans|skip|less|fewer|hat(?:e|es|ing)|dislik(?:e|es|ing)|" +
@@ -222,15 +229,17 @@ export function readPreferences(input: string): Preferences {
     if (!segment || startsOver || (!isList && hasFood.test(segment))) mood = undefined;
     const allOut = RESTRICTION.test(segment) || ENDS_IN_NO.test(segment);
 
-    for (const [, no, yes, food, cuisine] of words) {
+    for (const { 0: word, 1: no, 2: yes, 3: food, 4: cuisine, index } of words) {
       if (no) {
         mood = "no";
         foodSinceNo = false;
       } else if (yes) {
         if (mood !== "no" || foodSinceNo) mood = "yes"; // "Don't particularly love nuts" stays a no.
       } else if (food) {
-        const wanted = mood === "yes" && likesCount && !(isList && isAllergen.test(food));
-        const out = allOut || mood === "no" || (!wanted && (restricted || isAllergen.test(food)));
+        const allergen = isAllergen.test(food);
+        const clear = !allergen || (!isList && !segment.slice(index + word.length).replace(AFTER_LIKED, "").trim());
+        const wanted = mood === "yes" && likesCount && clear;
+        const out = allOut || mood === "no" || (!wanted && (restricted || allergen));
         // Someone allergic to walnuts should not get pine nuts.
         addAll(out ? exclude : like, out && isNut.test(food) ? ["nuts"] : FOODS.get(food)!);
         foodSinceNo = true;

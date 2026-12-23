@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # Settings, addresses and key-shaped strings that must never reach the browser.
+      FORBIDDEN: OPENAI_API_KEY|api\.openai\.com|n8n|sk-[A-Za-z0-9_-]{20,}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: package.json
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+
+      # Both builds write dist/public, so each is searched and tested before the next.
+      - run: npm run build
+      - name: Search the real build for secrets
+        run: |
+          test -f dist/public/index.html
+          if grep -rnaoE "$FORBIDDEN" dist/public; then exit 1; fi
+      - run: npm run test:e2e -- --project=real
+
+      - run: npm run build:demo
+      - name: Search the demo build for secrets
+        run: |
+          test -f dist/public/index.html
+          if grep -rnaoE "$FORBIDDEN" dist/public; then exit 1; fi
+      - run: npm run test:e2e -- --project=demo
+
+      # Last, because it removes the test tools. The server must start without the dev dependencies.
+      - name: Start the built server without dev dependencies or a key
+        run: |
+          npm prune --omit=dev
+          npm start &
+          curl -fsS --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:5001/api/health |
+            grep '"aiConfigured":false'

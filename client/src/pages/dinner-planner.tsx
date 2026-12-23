@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
@@ -35,33 +35,60 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
-import { apiRequest } from "@/lib/queryClient";
+import { ApiError, apiRequest } from "@/lib/queryClient";
 import {
   dinnerPlanRequestSchema,
   type DinnerPlanRequest,
   type DinnerPlanResponse,
   type Meal,
 } from "@shared/schema";
+import type { Choices, DemoPlanRequest } from "@/demo/choices";
+
+const isDemo = import.meta.env.VITE_DEMO_MODE === "true";
+
+// Loaded only by the demo build, so the real one ships neither the picker nor the sample meals.
+const ChoicePicker =
+  import.meta.env.VITE_DEMO_MODE === "true" ? lazy(() => import("@/demo/choice-picker")) : null;
 
 export default function DinnerPlanner() {
   const [meals, setMeals] = useState<Meal[]>([]);
   const [showResults, setShowResults] = useState(false);
-  const [testMode, setTestMode] = useState(false);
-  const [webhookPayload, setWebhookPayload] = useState<string>("");
-  const [webhookResponse, setWebhookResponse] = useState<string>("");
+  const [showDetails, setShowDetails] = useState(false);
+  const [sentRequest, setSentRequest] = useState("");
+  const [receivedResponse, setReceivedResponse] = useState("");
   const [likedMeals, setLikedMeals] = useState<Set<number>>(new Set());
   const [dislikedMeals, setDislikedMeals] = useState<Set<number>>(new Set());
   const [feedbackDialogOpen, setFeedbackDialogOpen] = useState(false);
   const [selectedMealForFeedback, setSelectedMealForFeedback] = useState<number | null>(null);
   const [feedbackText, setFeedbackText] = useState("");
+  const [choices, setChoices] = useState<Choices>({ diets: [], avoidFoods: [], cuisines: [] });
   const { toast } = useToast();
 
-  // Clear webhook payload when test mode is turned off
-  const handleTestModeChange = (checked: boolean) => {
-    setTestMode(checked);
-    if (!checked) {
-      setWebhookPayload("");
-      setWebhookResponse("");
+  // The real version sends the text the visitor wrote. The demo sends the choices they made instead.
+  const buildRequest = (
+    { preferences, ...request }: DinnerPlanRequest,
+  ): DinnerPlanRequest | DemoPlanRequest =>
+    isDemo ? { ...request, ...choices } : { ...request, preferences };
+
+  // Send a plan or regenerate request, and keep both sides for "Show request details"
+  const sendRequest = async (data: DinnerPlanRequest | DemoPlanRequest): Promise<DinnerPlanResponse> => {
+    setSentRequest(JSON.stringify(data, null, 2));
+    setReceivedResponse("");
+    try {
+      const response = await apiRequest("POST", "/api/plan-dinners", data);
+      const plan: DinnerPlanResponse = await response.json();
+      setReceivedResponse(JSON.stringify(plan, null, 2));
+      return plan;
+    } catch (error) {
+      if (error instanceof ApiError) {
+        setReceivedResponse(
+          typeof error.body === "string" ? error.body : JSON.stringify(error.body, null, 2),
+        );
+        throw error;
+      }
+      const message = "Could not reach the planner. Check that it is running, then try again.";
+      setReceivedResponse(message);
+      throw new Error(message);
     }
   };
 
@@ -107,12 +134,6 @@ export default function DinnerPlanner() {
         return newLikedMeals;
       });
 
-      console.log('Thumbs down feedback:', {
-        mealIndex: selectedMealForFeedback,
-        mealName: meals[selectedMealForFeedback]?.mealName || meals[selectedMealForFeedback]?.name,
-        feedback: feedbackText
-      });
-
       toast({
         title: "Feedback Received",
         description: "Thank you for your feedback! We'll use it to improve future recommendations.",
@@ -134,7 +155,14 @@ export default function DinnerPlanner() {
   // Handle regenerating a single meal
   const handleRegenerateMeal = (mealIndex: number) => {
     const currentPreferences = form.getValues("preferences") || "";
-    regenerateMealMutation.mutate({ mealIndex, preferences: currentPreferences });
+    regenerateMealMutation.mutate({
+      mealIndex,
+      request: buildRequest({
+        dinnerCount: 1,
+        preferences: currentPreferences,
+        avoidMeals: meals.map((meal) => meal.mealName),
+      }),
+    });
   };
 
   const form = useForm<DinnerPlanRequest>({
@@ -142,82 +170,21 @@ export default function DinnerPlanner() {
     defaultValues: {
       dinnerCount: undefined,
       preferences: "",
-      timestamp: new Date().toISOString(),
     },
   });
 
   const planDinnersMutation = useMutation({
-    mutationFn: async (data: DinnerPlanRequest) => {
-      const response = await apiRequest("POST", "/api/plan-dinners", data);
-      return response.json();
-    },
-    onSuccess: (data: any) => {
-      console.log('Webhook response:', data);
-      
-      // Check if webhook response contains an error
-      if (data.error) {
-        toast({
-          title: "Planning Failed",
-          description: data.error,
-          variant: "destructive",
-        });
-        
-        // Store error response for test mode
-        if (testMode) {
-          setWebhookResponse(JSON.stringify(data, null, 2));
-        }
-        return;
-      }
-      
-      // Check if response is an array and first element has an error
-      if (Array.isArray(data) && data.length > 0 && data[0].error) {
-        toast({
-          title: "Planning Failed",
-          description: data[0].error,
-          variant: "destructive",
-        });
-        
-        // Store error response for test mode
-        if (testMode) {
-          setWebhookResponse(JSON.stringify(data, null, 2));
-        }
-        return;
-      }
-      
-      // Handle different response formats
-      let meals: any[] = [];
-      
-      if (Array.isArray(data)) {
-        // If response is directly an array of meals
-        meals = data;
-      } else if (data.meals && Array.isArray(data.meals)) {
-        // If response has meals property
-        meals = data.meals;
-      } else if (data.success === false) {
-        toast({
-          title: "Planning Failed",
-          description:
-            data.message || "Failed to plan your dinners. Please try again.",
-          variant: "destructive",
-        });
-        return;
-      }
-
-      console.log('Processed meals:', meals);
-      setMeals(meals);
+    mutationFn: sendRequest,
+    onSuccess: ({ meals: plannedMeals, message }) => {
+      setMeals(plannedMeals);
       setLikedMeals(new Set()); // Clear liked meals for new results
       setDislikedMeals(new Set()); // Clear disliked meals for new results
       setShowResults(true);
 
-      // Store webhook response for test mode
-      if (testMode) {
-        setWebhookResponse(JSON.stringify(data, null, 2));
-      }
-
-      const dinnerCount = form.getValues("dinnerCount");
+      const count = plannedMeals.length;
       toast({
         title: "Success!",
-        description: `Successfully planned ${dinnerCount} delicious dinner${dinnerCount > 1 ? "s" : ""}!`,
+        description: `Successfully planned ${count} delicious dinner${count === 1 ? "" : "s"}!${message ? ` ${message}` : ""}`,
       });
 
       // Scroll to results
@@ -228,179 +195,43 @@ export default function DinnerPlanner() {
         });
       }, 100);
     },
-    onError: (error: any) => {
-      console.error("Error planning dinners:", error);
-      
-      let errorMessage = "Sorry, we encountered an error planning your dinners. Please try again later.";
-      
-      // Try to extract more specific error message from the response
-      if (error?.response?.json) {
-        error.response.json().then((data: any) => {
-          if (data?.message) {
-            // Store error response for test mode
-            if (testMode) {
-              setWebhookResponse(JSON.stringify(data, null, 2));
-              // In test mode, show the JSON in readable format
-              try {
-                // Try to parse as JSON
-                const jsonData = JSON.parse(data.message);
-                const formattedJson = JSON.stringify(jsonData, null, 2);
-                toast({
-                  title: "Error (Test Mode)",
-                  description: formattedJson,
-                  variant: "destructive",
-                });
-              } catch {
-                // If not valid JSON, show the raw message
-                toast({
-                  title: "Error (Test Mode)",
-                  description: data.message,
-                  variant: "destructive",
-                });
-              }
-            } else {
-              // In normal mode, show standard error message
-              toast({
-                title: "Error",
-                description: errorMessage,
-                variant: "destructive",
-              });
-            }
-          } else {
-            toast({
-              title: "Error",
-              description: errorMessage,
-              variant: "destructive",
-            });
-          }
-        }).catch(() => {
-          toast({
-            title: "Error",
-            description: errorMessage,
-            variant: "destructive",
-          });
-        });
-      } else if (error?.message) {
-        if (testMode) {
-          try {
-            // Try to parse error message as JSON
-            const jsonData = JSON.parse(error.message);
-            const formattedJson = JSON.stringify(jsonData, null, 2);
-            toast({
-              title: "Error (Test Mode)",
-              description: formattedJson,
-              variant: "destructive",
-            });
-          } catch {
-            toast({
-              title: "Error (Test Mode)",
-              description: error.message,
-              variant: "destructive",
-            });
-          }
-        } else {
-          toast({
-            title: "Error",
-            description: errorMessage,
-            variant: "destructive",
-          });
-        }
-      } else if (typeof error === 'string') {
-        if (testMode) {
-          try {
-            const jsonData = JSON.parse(error);
-            const formattedJson = JSON.stringify(jsonData, null, 2);
-            toast({
-              title: "Error (Test Mode)",
-              description: formattedJson,
-              variant: "destructive",
-            });
-          } catch {
-            toast({
-              title: "Error (Test Mode)",
-              description: error,
-              variant: "destructive",
-            });
-          }
-        } else {
-          toast({
-            title: "Error",
-            description: errorMessage,
-            variant: "destructive",
-          });
-        }
-      } else {
-        toast({
-          title: "Error",
-          description: errorMessage,
-          variant: "destructive",
-        });
-      }
+    onError: (error) => {
+      toast({
+        title: "Planning Failed",
+        description: error.message,
+        variant: "destructive",
+      });
     },
   });
 
   // Mutation for regenerating a single meal
   const regenerateMealMutation = useMutation({
-    mutationFn: async ({ mealIndex, preferences }: { mealIndex: number; preferences: string }) => {
-      const data: DinnerPlanRequest = {
-        dinnerCount: 1,
-        preferences,
-        timestamp: new Date().toISOString(),
+    mutationFn: ({ request }: { mealIndex: number; request: DinnerPlanRequest | DemoPlanRequest }) =>
+      sendRequest(request),
+    onSuccess: ({ meals: [newMeal], message }, { mealIndex }) => {
+      // Replace only the meal at the specified index
+      setMeals((prevMeals) =>
+        prevMeals.map((meal, index) => (index === mealIndex ? newMeal : meal)),
+      );
+
+      // Clear the liked/disliked status for the regenerated meal
+      const withoutMeal = (prev: Set<number>) => {
+        const next = new Set(prev);
+        next.delete(mealIndex);
+        return next;
       };
-      const response = await apiRequest("POST", "/api/plan-dinners", data);
-      return { mealIndex, data: await response.json() };
-    },
-    onSuccess: ({ mealIndex, data }) => {
-      console.log('Regeneration response:', data);
-      
-      // Handle different response formats
-      let newMeals: any[] = [];
-      
-      if (Array.isArray(data)) {
-        newMeals = data;
-      } else if (data.meals && Array.isArray(data.meals)) {
-        newMeals = data.meals;
-      } else if (data.success === false) {
-        toast({
-          title: "Regeneration Failed",
-          description: data.message || "Failed to regenerate the meal. Please try again.",
-          variant: "destructive",
-        });
-        return;
-      }
+      setLikedMeals(withoutMeal);
+      setDislikedMeals(withoutMeal);
 
-      if (newMeals.length > 0) {
-        // Replace only the meal at the specified index
-        setMeals(prevMeals => {
-          const updatedMeals = [...prevMeals];
-          updatedMeals[mealIndex] = newMeals[0];
-          return updatedMeals;
-        });
-        
-        // Clear the liked/disliked status for the regenerated meal
-        setLikedMeals(prev => {
-          const newLikedMeals = new Set(prev);
-          newLikedMeals.delete(mealIndex);
-          return newLikedMeals;
-        });
-        
-        setDislikedMeals(prev => {
-          const newDislikedMeals = new Set(prev);
-          newDislikedMeals.delete(mealIndex);
-          return newDislikedMeals;
-        });
-
-        toast({
-          title: "Success!",
-          description: "Meal regenerated successfully!",
-        });
-      }
-    },
-    onError: (error: any) => {
-      console.error("Error regenerating meal:", error);
       toast({
-        title: "Error",
-        description: "Failed to regenerate the meal. Please try again.",
+        title: "Success!",
+        description: `Meal regenerated successfully!${message ? ` ${message}` : ""}`,
+      });
+    },
+    onError: (error) => {
+      toast({
+        title: "Regeneration Failed",
+        description: error.message,
         variant: "destructive",
       });
     },
@@ -413,16 +244,7 @@ export default function DinnerPlanner() {
     setLikedMeals(new Set());
     setDislikedMeals(new Set());
     
-    // Store the webhook payload for test mode display
-    if (testMode) {
-      const webhookPayload = {
-        number_of_meals: data.dinnerCount,
-        personalization: data.preferences || "",
-        mealTypes: ["dinner"]
-      };
-      setWebhookPayload(JSON.stringify(webhookPayload, null, 2));
-    }
-    planDinnersMutation.mutate(data);
+    planDinnersMutation.mutate(buildRequest(data));
   };
 
   return (
@@ -449,6 +271,20 @@ export default function DinnerPlanner() {
                 Your Personal Dinner Planner
               </h1>
             </div>
+            <p className="mt-3 text-sm" style={{ color: "var(--text-secondary)" }}>
+              Unofficial concept, not affiliated with The New York Times.
+            </p>
+            {isDemo && (
+              <>
+                <p className="mt-1 text-sm font-medium" style={{ color: "var(--text-primary)" }}>
+                  Demo: these are saved sample meals, not live AI.
+                </p>
+                <p className="mt-1 text-sm" style={{ color: "var(--text-primary)" }}>
+                  The recipes behind the links can differ from the sample meals. If you have an allergy, check each
+                  recipe.
+                </p>
+              </>
+            )}
           </CardContent>
         </Card>
 
@@ -534,39 +370,45 @@ export default function DinnerPlanner() {
                 </div>
 
                 {/* Preferences Section */}
-                <div className="space-y-4">
-                  <FormField
-                    control={form.control}
-                    name="preferences"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel
-                          className="text-lg font-bold"
-                          style={{ color: "var(--text-primary)" }}
-                        >
-                          Tell us about your preferences
-                        </FormLabel>
-                        <FormControl>
-                          <Textarea
-                            {...field}
-                            rows={6}
-                            placeholder="Share your favorite cuisines, dietary restrictions, ingredients you love or want to avoid, cooking skill level, time constraints, or any other preferences..."
-                            className="resize-none"
-                            style={{ borderColor: "var(--border-light)" }}
-                          />
-                        </FormControl>
-                        <p
-                          className="text-sm"
-                          style={{ color: "var(--text-secondary)" }}
-                        >
-                          Examples: "I love Italian and Mexican food,
-                          vegetarian, no nuts, quick 30-minute meals"
-                        </p>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                </div>
+                {ChoicePicker ? (
+                  <Suspense fallback={<p className="text-sm">Loading choices...</p>}>
+                    <ChoicePicker choices={choices} onChange={setChoices} />
+                  </Suspense>
+                ) : (
+                  <div className="space-y-4">
+                    <FormField
+                      control={form.control}
+                      name="preferences"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel
+                            className="text-lg font-bold"
+                            style={{ color: "var(--text-primary)" }}
+                          >
+                            Tell us about your preferences
+                          </FormLabel>
+                          <FormControl>
+                            <Textarea
+                              {...field}
+                              rows={6}
+                              placeholder="Share your favorite cuisines, dietary restrictions, ingredients you love or want to avoid, cooking skill level, time constraints, or any other preferences..."
+                              className="resize-none"
+                              style={{ borderColor: "var(--border-light)" }}
+                            />
+                          </FormControl>
+                          <p
+                            className="text-sm"
+                            style={{ color: "var(--text-secondary)" }}
+                          >
+                            Examples: "I love Italian and Mexican food,
+                            vegetarian, no nuts, quick 30-minute meals"
+                          </p>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </div>
+                )}
 
                 {/* Submit Button */}
                 <div className="pt-4">
@@ -574,7 +416,11 @@ export default function DinnerPlanner() {
                     type="submit"
                     className="w-full font-medium py-4 px-6 transition-colors"
                     style={{ backgroundColor: "var(--brand-red)" }}
-                    disabled={planDinnersMutation.isPending || !form.watch("dinnerCount")}
+                    disabled={
+                      planDinnersMutation.isPending ||
+                      regenerateMealMutation.isPending ||
+                      !form.watch("dinnerCount")
+                    }
                   >
                     {planDinnersMutation.isPending ? (
                       <>
@@ -587,26 +433,25 @@ export default function DinnerPlanner() {
                   </Button>
                 </div>
 
-                {/* Test Mode Webhook Payload Display */}
-                {testMode && webhookPayload && (
+                {/* Request details */}
+                {showDetails && sentRequest && (
                   <div className="mt-6 space-y-4">
                     <div className="p-4 bg-gray-50 dark:bg-gray-800 rounded-lg border" style={{ borderColor: 'var(--border-light)' }}>
                       <h3 className="text-sm font-medium mb-2" style={{ color: 'var(--text-primary)' }}>
-                        Webhook Payload:
+                        Request:
                       </h3>
                       <pre className="text-xs overflow-x-auto whitespace-pre-wrap" style={{ color: 'var(--text-secondary)' }}>
-                        {webhookPayload}
+                        {sentRequest}
                       </pre>
                     </div>
                     
-                    {/* Webhook Response Display */}
-                    {webhookResponse && (
+                    {receivedResponse && (
                       <div className="p-4 bg-blue-50 dark:bg-blue-900/20 rounded-lg border" style={{ borderColor: 'var(--border-light)' }}>
                         <h3 className="text-sm font-medium mb-2" style={{ color: 'var(--text-primary)' }}>
-                          Webhook Response:
+                          Response:
                         </h3>
                         <pre className="text-xs overflow-x-auto whitespace-pre-wrap" style={{ color: 'var(--text-secondary)' }}>
-                          {webhookResponse}
+                          {receivedResponse}
                         </pre>
                       </div>
                     )}
@@ -642,55 +487,33 @@ export default function DinnerPlanner() {
                         <div className="space-y-4">
                           {/* Meal Title - Bold, Red, Clickable */}
                           <div>
-                            {meal.mealLink ? (
-                              <a
-                                href={meal.mealLink}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-lg font-bold text-red-600 hover:text-red-700 hover:underline cursor-pointer"
-                              >
-                                {meal.mealName || meal.name}
-                              </a>
-                            ) : (
-                              <h3 className="text-lg font-bold text-red-600">
-                                {meal.mealName || meal.name}
-                              </h3>
-                            )}
+                            <a
+                              href={meal.mealLink}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-lg font-bold text-red-600 hover:text-red-700 hover:underline cursor-pointer"
+                            >
+                              {meal.mealName}
+                            </a>
                           </div>
 
                           {/* Cuisine and Cook Time */}
                           <div className="flex items-center gap-2 text-sm text-gray-600">
-                            {meal.cuisine && (
-                              <>
-                                <span>{meal.cuisine}</span>
-                                {meal.cookTime && <span>•</span>}
-                              </>
-                            )}
-                            {meal.cookTime && <span>{meal.cookTime}</span>}
+                            <span>{meal.cuisine}</span>
+                            <span>•</span>
+                            <span>{meal.cookTime}</span>
                           </div>
 
                           {/* Reason - Single sentence */}
-                          {meal.reason && (
-                            <p className="text-sm text-gray-700 leading-relaxed">
-                              {meal.reason}
-                            </p>
-                          )}
-
-                          {/* Description fallback if no reason */}
-                          {!meal.reason && meal.description && (
-                            <p className="text-sm text-gray-700 leading-relaxed">
-                              {meal.description}
-                            </p>
-                          )}
+                          <p className="text-sm text-gray-700 leading-relaxed">
+                            {meal.reason}
+                          </p>
 
                           {/* Action Icons in bottom right */}
                           <div className="flex justify-end items-center gap-3 mt-4">
                             <button
                               className="p-2 rounded-full hover:bg-gray-100 transition-colors"
-                              onClick={() => {
-                                toggleLikedMeal(index);
-                                console.log('Thumbs up:', meal.mealName || meal.name);
-                              }}
+                              onClick={() => toggleLikedMeal(index)}
                               title="Thumbs up"
                             >
                               <ThumbsUp 
@@ -738,16 +561,16 @@ export default function DinnerPlanner() {
         )}
       </div>
       
-      {/* Test Mode Toggle - Fixed position in lower right */}
+      {/* Request details toggle - Fixed position in lower right */}
       <div className="fixed bottom-4 right-4 z-50">
         <div className="flex items-center space-x-2 bg-white dark:bg-gray-800 p-3 rounded-lg shadow-lg border" style={{ borderColor: 'var(--border-light)' }}>
-          <label htmlFor="test-mode" className="text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>
-            Test Mode
+          <label htmlFor="show-details" className="text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>
+            Show request details
           </label>
           <Switch
-            id="test-mode"
-            checked={testMode}
-            onCheckedChange={handleTestModeChange}
+            id="show-details"
+            checked={showDetails}
+            onCheckedChange={setShowDetails}
           />
         </div>
       </div>

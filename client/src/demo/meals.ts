@@ -121,7 +121,7 @@ const meals = [
     ingredients: ["chicken", "bell pepper", "onion", "flour tortillas", "lime", "chile", "olive oil"],
   },
   {
-    mealName: "Baja Fish Tacos",
+    mealName: "Grilled Fish Tacos",
     cuisine: "Mexican",
     minutes: 30,
     reason: "Flaky fish and crunchy cabbage keep these tacos light.",

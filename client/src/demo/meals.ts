@@ -1,39 +1,39 @@
-/** Every ingredient a sample meal uses, with the wider groups it belongs to. */
-export const INGREDIENT_GROUPS = {
+/** Every ingredient a sample meal uses, with the wider groups that a diet or a choice can rule out. */
+const INGREDIENT_GROUPS = {
   avocado: [],
-  bacon: ["pork", "red meat", "meat"],
+  bacon: ["pork", "meat"],
   basil: [],
   "bean sprouts": [],
-  beef: ["red meat", "meat"],
+  beef: ["meat"],
   "bell pepper": [],
-  "black beans": ["beans"],
-  bread: ["gluten", "wheat", "carbs"],
+  "black beans": [],
+  bread: ["gluten"],
   broccoli: [],
   butter: ["dairy"],
-  "butternut squash": ["squash"],
+  "butternut squash": [],
   cabbage: [],
   carrot: [],
   cheese: ["dairy"],
-  chicken: ["poultry", "meat"],
-  chickpeas: ["beans"],
+  chicken: ["meat"],
+  chickpeas: [],
   chile: ["spicy"],
   cilantro: [],
   coconut: [],
   cod: ["fish"],
-  "corn tortillas": ["corn", "tortillas", "carbs"],
+  "corn tortillas": [],
   cream: ["dairy"],
   cucumber: [],
   egg: [],
   eggplant: [],
   "fish sauce": ["fish"],
-  flour: ["gluten", "wheat"],
-  "flour tortillas": ["gluten", "wheat", "tortillas", "carbs"],
+  flour: ["gluten"],
+  "flour tortillas": ["gluten"],
   garlic: [],
   ginger: [],
-  lamb: ["red meat", "meat"],
-  lemon: ["citrus"],
+  lamb: ["meat"],
+  lemon: [],
   lettuce: [],
-  lime: ["citrus"],
+  lime: [],
   mayonnaise: ["egg"],
   milk: ["dairy"],
   miso: ["soy", "gluten"],
@@ -42,61 +42,28 @@ export const INGREDIENT_GROUPS = {
   olives: [],
   onion: [],
   parsley: [],
-  pasta: ["gluten", "wheat", "carbs"],
+  pasta: ["gluten"],
   peanuts: ["nuts"],
   pear: [],
   peas: [],
   pickles: [],
-  "pine nuts": ["tree nuts", "nuts"],
-  rice: ["carbs"],
-  "rice noodles": ["rice", "noodles", "carbs"],
+  "pine nuts": ["nuts"],
+  rice: [],
+  "rice noodles": [],
   salmon: ["fish"],
   sesame: [],
   shrimp: ["shellfish"],
-  "soy sauce": ["soy", "gluten", "wheat"],
+  "soy sauce": ["soy", "gluten"],
   spinach: [],
   tofu: ["soy"],
   tomato: [],
-  wine: ["alcohol"],
+  wine: [],
   yogurt: ["dairy"],
-} satisfies Record<string, string[]>;
+} as const satisfies Record<string, string[]>;
 
-export type Ingredient = keyof typeof INGREDIENT_GROUPS;
+type Ingredient = keyof typeof INGREDIENT_GROUPS;
 
-/** What each diet rules out, as ingredients or groups. */
-export const DIET_EXCLUSIONS = {
-  vegetarian: ["meat", "fish", "shellfish"],
-  vegan: ["meat", "fish", "shellfish", "dairy", "egg", "honey"],
-  pescatarian: ["meat"],
-  "gluten-free": ["gluten"],
-  "dairy-free": ["dairy"],
-} satisfies Record<string, string[]>;
-
-export type Diet = keyof typeof DIET_EXCLUSIONS;
-
-export type SampleMeal = {
-  mealName: string;
-  cuisine: string;
-  minutes: number;
-  reason: string;
-  ingredients: Ingredient[];
-  diets: Diet[];
-};
-
-/** A meal's ingredients plus every group they belong to. */
-export function tagsOf(ingredients: Ingredient[]): Set<string> {
-  return new Set(ingredients.flatMap((name) => [name, ...INGREDIENT_GROUPS[name]]));
-}
-
-// Diets come from the ingredients, so a meal cannot carry a diet that it breaks.
-function dietsOf(ingredients: Ingredient[]): Diet[] {
-  const tags = tagsOf(ingredients);
-  return (Object.keys(DIET_EXCLUSIONS) as Diet[]).filter(
-    (diet) => !DIET_EXCLUSIONS[diet].some((tag) => tags.has(tag)),
-  );
-}
-
-const meals: Omit<SampleMeal, "diets">[] = [
+const meals = [
   {
     mealName: "Pasta Pomodoro",
     cuisine: "Italian",
@@ -288,9 +255,44 @@ const meals: Omit<SampleMeal, "diets">[] = [
     reason: "Juicy burgers at home are faster than a trip out.",
     ingredients: ["beef", "bread", "cheese", "sesame", "lettuce", "tomato", "onion", "pickles"],
   },
-];
+] as const satisfies { mealName: string; cuisine: string; minutes: number; reason: string; ingredients: Ingredient[] }[];
 
-export const sampleMeals: SampleMeal[] = meals.map((meal) => ({
-  ...meal,
-  diets: dietsOf(meal.ingredients),
-}));
+type UsedIngredient = (typeof meals)[number]["ingredients"][number];
+
+/** An ingredient or group that at least one sample meal has. */
+export type Tag = UsedIngredient | (typeof INGREDIENT_GROUPS)[UsedIngredient][number];
+export type Cuisine = (typeof meals)[number]["cuisine"];
+
+/** What each diet rules out. */
+const DIET_EXCLUSIONS = {
+  vegetarian: ["meat", "fish", "shellfish"],
+  vegan: ["meat", "fish", "shellfish", "dairy", "egg"],
+  pescatarian: ["meat"],
+  "gluten-free": ["gluten"],
+  "dairy-free": ["dairy"],
+} satisfies Record<string, Tag[]>;
+
+export type Diet = keyof typeof DIET_EXCLUSIONS;
+
+export type SampleMeal = {
+  mealName: string;
+  cuisine: Cuisine;
+  minutes: number;
+  reason: string;
+  ingredients: readonly Ingredient[];
+  /** The ingredients plus every group they belong to. */
+  tags: ReadonlySet<Tag>;
+  diets: Diet[];
+};
+
+export const sampleMeals: SampleMeal[] = meals.map((meal) => {
+  const tags = new Set<Tag>(meal.ingredients.flatMap((name) => [name, ...INGREDIENT_GROUPS[name]]));
+  return {
+    ...meal,
+    tags,
+    // Diets come from the ingredients, so a meal cannot carry a diet that it breaks.
+    diets: (Object.keys(DIET_EXCLUSIONS) as Diet[]).filter(
+      (diet) => !DIET_EXCLUSIONS[diet].some((tag) => tags.has(tag)),
+    ),
+  };
+});

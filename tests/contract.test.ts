@@ -22,7 +22,7 @@ describe.each<[string, (data: unknown) => Reply | Promise<Reply>]>([
   ["the demo", (data) => planSampleDinners(data)],
 ])("the contract of %s", (_name, plan) => {
   it.each([1, 7])("plans exactly %i, with every field filled", async (dinnerCount) => {
-    const { status, body } = await plan({ dinnerCount, preferences: "" });
+    const { status, body } = await plan({ dinnerCount });
 
     expect(status).toBe(200);
     expect(body.success).toBe(true);
@@ -38,7 +38,6 @@ describe.each<[string, (data: unknown) => Reply | Promise<Reply>]>([
     ["no dinners", { dinnerCount: 0 }, "dinnerCount"],
     ["8 dinners", { dinnerCount: 8 }, "dinnerCount"],
     ["2.5 dinners", { dinnerCount: 2.5 }, "dinnerCount"],
-    ["preferences of 2,001 characters", { dinnerCount: 1, preferences: "a".repeat(2001) }, "preferences"],
     ["8 meals to avoid", { dinnerCount: 1, avoidMeals: Array(8).fill("Stew") }, "avoidMeals"],
     ["a meal name of 201 characters", { dinnerCount: 1, avoidMeals: ["a".repeat(201)] }, "avoidMeals"],
   ])("rejects %s and names the field", async (_case, request, field) => {
@@ -47,4 +46,15 @@ describe.each<[string, (data: unknown) => Reply | Promise<Reply>]>([
     expect(status).toBe(400);
     expect(body).toEqual({ success: false, message: expect.stringContaining(field) });
   });
+});
+
+// Only the server takes text. The demo takes choices, and refuses text rather than ignore it.
+it.each<[string, (data: unknown) => Reply | Promise<Reply>, string]>([
+  ["the server rejects preferences of 2,001 characters", (data) => api.plan(data), "a".repeat(2001)],
+  ["the demo rejects any preferences text", (data) => planSampleDinners(data), "no nuts"],
+])("%s and names the field", async (_case, plan, preferences) => {
+  const { status, body } = await plan({ dinnerCount: 1, preferences });
+
+  expect(status).toBe(400);
+  expect(body).toEqual({ success: false, message: expect.stringContaining("preferences") });
 });

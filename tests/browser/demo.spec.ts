@@ -2,7 +2,7 @@ import { test as base, expect } from "@playwright/test";
 import { sampleMeals } from "../../client/src/demo/meals";
 import type { Host } from "../support/http";
 import { startDemoHost, startSiteHost } from "../support/static-host";
-import { DEMO_LABEL, NOTE, planner } from "./planner";
+import { ALLERGY_LINE, DEMO_LABEL, NOTE, planner } from "./planner";
 
 /** Every test also fails if the page asks for anything but its own files, or if anything goes wrong. */
 const test = base.extend<{ onlyOwnFiles: void }, { hosts: { demo: Host; site: Host } }>({
@@ -53,7 +53,7 @@ for (const [name, host, path] of [
   test(`plans a dinner at ${name}`, async ({ page, hosts }) => {
     const ui = planner(page);
     await page.goto(hosts[host].url + path);
-    await ui.plan(1, "");
+    await ui.plan(1);
     await expect(ui.names).toHaveCount(1);
   });
 }
@@ -65,9 +65,13 @@ test("does every main action with no server", async ({ page, hosts }) => {
   await page.goto(hosts.demo.url);
   await expect(page.getByText(NOTE)).toBeVisible();
   await expect(page.getByText(DEMO_LABEL)).toBeVisible();
+  await expect(page.getByText(ALLERGY_LINE)).toBeVisible();
+  await expect(ui.preferences).toHaveCount(0);
 
-  await ui.plan(7, "vegetarian");
-  await expect(ui.toast("Read as: vegetarian.")).toBeVisible();
+  const tick = (group: string, option: string) =>
+    page.getByRole("group", { name: group }).getByRole("checkbox", { name: option, exact: true }).click();
+  await tick("Diet", "Vegetarian");
+  await ui.plan(7);
   await expect(ui.names).toHaveCount(7);
   await ui.expectSearchLinks();
   const shown = await ui.names.allTextContents();
@@ -99,18 +103,21 @@ test("does every main action with no server", async ({ page, hosts }) => {
 
   await ui.showDetails();
   await expect(ui.request).toContainText('"dinnerCount": 1');
+  await expect(ui.request).toContainText(/"diets": \[\s*"vegetarian"\s*\]/);
   await expect(ui.response).toContainText(`"mealName": "${swapped[2]}"`);
 
-  await ui.plan(1, "vegan, no beans, rice or pasta");
+  await tick("Diet", "Vegan");
+  await tick("Foods to avoid", "Gluten");
+  await tick("Foods to avoid", "Spicy food");
+  await ui.plan(1);
   await expect(ui.toast("No sample meal fits these preferences.")).toBeVisible();
   await expect(ui.response).toContainText("No sample meal fits these preferences.");
 
   // The last use of the menu, because the page scrolls to a new plan, which would carry an open menu away.
-  await ui.plan(5, "vegan, quick");
+  await tick("Foods to avoid", "Gluten");
+  await tick("Foods to avoid", "Spicy food");
+  await page.getByRole("radio", { name: "30 minutes or less" }).click();
+  await ui.plan(5);
   await expect(ui.toast(/Too few sample meals fit in 30 minutes/)).toBeVisible();
   await expect(ui.names).toHaveCount(5);
-
-  await ui.preferences.fill("allergic to legumes");
-  await ui.submit.click();
-  await expect(ui.toast("This demo didn't recognize part of your allergy or restriction.")).toBeVisible();
 });

@@ -1,8 +1,8 @@
 import { expect, type Page } from "@playwright/test";
 
 export const NOTE = "Unofficial concept, not affiliated with The New York Times.";
-export const DEMO_LABEL =
-  "Demo: these are saved sample meals, not live AI. It reads simple preferences only, so don't rely on it for allergies.";
+export const DEMO_LABEL = "Demo: these are saved sample meals, not live AI.";
+export const ALLERGY_LINE = "If you have an allergy, check each recipe.";
 
 /** The page as a visitor uses it. */
 export function planner(page: Page) {
@@ -23,9 +23,10 @@ export function planner(page: Page) {
       await page.getByRole("combobox").click();
       await page.getByRole("option", { name: `${count} dinner${count === 1 ? "" : "s"}` }).click();
     },
-    async plan(count: number, preferences: string) {
+    /** Preferences are text, so only the real version takes them. */
+    async plan(count: number, preferences?: string) {
       await this.choose(count);
-      await this.preferences.fill(preferences);
+      if (preferences !== undefined) await this.preferences.fill(preferences);
       await this.submit.click();
     },
     async expectSearchLinks() {

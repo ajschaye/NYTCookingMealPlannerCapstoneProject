@@ -1,5 +1,4 @@
 import {
-  dinnerPlanRequestSchema,
   formatCookTime,
   invalidRequestMessage,
   mealKey,
@@ -7,24 +6,24 @@ import {
   type DinnerPlanFailure,
   type DinnerPlanResponse,
 } from "@shared/schema";
-import { sampleMeals, tagsOf, type SampleMeal } from "./meals";
-import { describeReading, readPreferences, type Preferences } from "./preferences";
+import { demoPlanRequestSchema, type Choices } from "./choices";
+import { sampleMeals, type SampleMeal } from "./meals";
 
 export type DemoReply =
   | { status: 200; body: DinnerPlanResponse }
   | { status: 400 | 422; body: DinnerPlanFailure };
 
-function obeysHardRules(meal: SampleMeal, { diets, exclude }: Preferences): boolean {
-  const tags = tagsOf(meal.ingredients).add(meal.cuisine);
-  return diets.every((diet) => meal.diets.includes(diet)) && ![...exclude].some((tag) => tags.has(tag));
+function obeysHardRules(meal: SampleMeal, { diets, avoidFoods }: Choices): boolean {
+  return diets.every((diet) => meal.diets.includes(diet)) && !avoidFoods.some((food) => meal.tags.has(food));
 }
 
-/** Best matches first, then the cuisine used least so far, then at random. */
-function pick(pool: SampleMeal[], count: number, { like }: Preferences, random: () => number): SampleMeal[] {
-  const ranked = pool.map((meal) => {
-    const tags = tagsOf(meal.ingredients).add(meal.cuisine);
-    return { meal, score: [...like].filter((tag) => tags.has(tag)).length, order: random() };
-  });
+/** The wanted cuisines first, then the cuisine used least so far, then at random. */
+function pick(pool: SampleMeal[], count: number, { cuisines }: Choices, random: () => number): SampleMeal[] {
+  const ranked = pool.map((meal) => ({
+    meal,
+    score: cuisines.includes(meal.cuisine) ? 1 : 0,
+    order: random(),
+  }));
   const uses = new Map<string, number>();
   const used = (cuisine: string) => uses.get(cuisine) ?? 0;
   const picked: SampleMeal[] = [];
@@ -40,37 +39,38 @@ function pick(pool: SampleMeal[], count: number, { like }: Preferences, random: 
   return picked;
 }
 
-/** Answers the same request as `POST /api/plan-dinners`, from the saved sample meals. */
+/** Answers as `POST /api/plan-dinners` does, from the saved sample meals and the choices made. */
 export function planSampleDinners(data: unknown, random: () => number = Math.random): DemoReply {
-  const request = dinnerPlanRequestSchema.safeParse(data);
+  const request = demoPlanRequestSchema.safeParse(data);
   if (!request.success) {
     return { status: 400, body: { success: false, message: invalidRequestMessage(request.error) } };
   }
 
-  const { dinnerCount, preferences: text = "", avoidMeals = [] } = request.data;
-  const preferences = readPreferences(text);
-  const reading = describeReading(preferences);
-  const { maxMinutes = Infinity } = preferences;
+  const { dinnerCount, avoidMeals = [], ...choices } = request.data;
+  const { cuisines, maxMinutes = Infinity } = choices;
   const avoid = new Set(avoidMeals.map(mealKey));
 
   const allowed = sampleMeals.filter(
-    (meal) => !avoid.has(mealKey(meal.mealName)) && obeysHardRules(meal, preferences),
+    (meal) => !avoid.has(mealKey(meal.mealName)) && obeysHardRules(meal, choices),
   );
   if (!allowed.length) {
     const message = avoid.size
       ? "No other sample meal fits these preferences. Try changing them."
       : "No sample meal fits these preferences. Try changing them.";
-    return { status: 422, body: { success: false, message: [message, ...reading].join(" ") } };
+    return { status: 422, body: { success: false, message } };
   }
 
-  const inTime = pick(allowed.filter((meal) => meal.minutes <= maxMinutes), dinnerCount, preferences, random);
+  const inTime = pick(allowed.filter((meal) => meal.minutes <= maxMinutes), dinnerCount, choices, random);
   const slower = allowed
     .filter((meal) => meal.minutes > maxMinutes)
-    .sort((a, b) => a.minutes - b.minutes)
+    .sort(
+      (a, b) =>
+        Number(cuisines.includes(b.cuisine)) - Number(cuisines.includes(a.cuisine)) || a.minutes - b.minutes,
+    )
     .slice(0, dinnerCount - inTime.length);
   const meals = [...inTime, ...slower];
 
-  const notes = [...reading];
+  const notes: string[] = [];
   if (meals.length < dinnerCount) {
     notes.push(`Only ${meals.length} sample meal${meals.length === 1 ? " fits" : "s fit"} these preferences.`);
   }

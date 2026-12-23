@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
@@ -42,6 +42,13 @@ import {
   type DinnerPlanResponse,
   type Meal,
 } from "@shared/schema";
+import type { Choices, DemoPlanRequest } from "@/demo/choices";
+
+const isDemo = import.meta.env.VITE_DEMO_MODE === "true";
+
+// Loaded only by the demo build, so the real one ships neither the picker nor the sample meals.
+const ChoicePicker =
+  import.meta.env.VITE_DEMO_MODE === "true" ? lazy(() => import("@/demo/choice-picker")) : null;
 
 export default function DinnerPlanner() {
   const [meals, setMeals] = useState<Meal[]>([]);
@@ -54,10 +61,17 @@ export default function DinnerPlanner() {
   const [feedbackDialogOpen, setFeedbackDialogOpen] = useState(false);
   const [selectedMealForFeedback, setSelectedMealForFeedback] = useState<number | null>(null);
   const [feedbackText, setFeedbackText] = useState("");
+  const [choices, setChoices] = useState<Choices>({ diets: [], avoidFoods: [], cuisines: [] });
   const { toast } = useToast();
 
+  // The real version sends the text the visitor wrote. The demo sends the choices they made instead.
+  const buildRequest = (
+    { preferences, ...request }: DinnerPlanRequest,
+  ): DinnerPlanRequest | DemoPlanRequest =>
+    isDemo ? { ...request, ...choices } : { ...request, preferences };
+
   // Send a plan or regenerate request, and keep both sides for "Show request details"
-  const sendRequest = async (data: DinnerPlanRequest): Promise<DinnerPlanResponse> => {
+  const sendRequest = async (data: DinnerPlanRequest | DemoPlanRequest): Promise<DinnerPlanResponse> => {
     setSentRequest(JSON.stringify(data, null, 2));
     setReceivedResponse("");
     try {
@@ -143,11 +157,11 @@ export default function DinnerPlanner() {
     const currentPreferences = form.getValues("preferences") || "";
     regenerateMealMutation.mutate({
       mealIndex,
-      request: {
+      request: buildRequest({
         dinnerCount: 1,
         preferences: currentPreferences,
         avoidMeals: meals.map((meal) => meal.mealName),
-      },
+      }),
     });
   };
 
@@ -192,7 +206,7 @@ export default function DinnerPlanner() {
 
   // Mutation for regenerating a single meal
   const regenerateMealMutation = useMutation({
-    mutationFn: ({ request }: { mealIndex: number; request: DinnerPlanRequest }) =>
+    mutationFn: ({ request }: { mealIndex: number; request: DinnerPlanRequest | DemoPlanRequest }) =>
       sendRequest(request),
     onSuccess: ({ meals: [newMeal], message }, { mealIndex }) => {
       // Replace only the meal at the specified index
@@ -230,7 +244,7 @@ export default function DinnerPlanner() {
     setLikedMeals(new Set());
     setDislikedMeals(new Set());
     
-    planDinnersMutation.mutate(data);
+    planDinnersMutation.mutate(buildRequest(data));
   };
 
   return (
@@ -260,11 +274,16 @@ export default function DinnerPlanner() {
             <p className="mt-3 text-sm" style={{ color: "var(--text-secondary)" }}>
               Unofficial concept, not affiliated with The New York Times.
             </p>
-            {import.meta.env.VITE_DEMO_MODE === "true" && (
-              <p className="mt-1 text-sm font-medium" style={{ color: "var(--text-primary)" }}>
-                Demo: these are saved sample meals, not live AI. It reads simple preferences only, so don't rely on it for
-                allergies.
-              </p>
+            {isDemo && (
+              <>
+                <p className="mt-1 text-sm font-medium" style={{ color: "var(--text-primary)" }}>
+                  Demo: these are saved sample meals, not live AI.
+                </p>
+                <p className="mt-1 text-sm" style={{ color: "var(--text-primary)" }}>
+                  The recipes behind the links can differ from the sample meals. If you have an allergy, check each
+                  recipe.
+                </p>
+              </>
             )}
           </CardContent>
         </Card>
@@ -351,39 +370,45 @@ export default function DinnerPlanner() {
                 </div>
 
                 {/* Preferences Section */}
-                <div className="space-y-4">
-                  <FormField
-                    control={form.control}
-                    name="preferences"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel
-                          className="text-lg font-bold"
-                          style={{ color: "var(--text-primary)" }}
-                        >
-                          Tell us about your preferences
-                        </FormLabel>
-                        <FormControl>
-                          <Textarea
-                            {...field}
-                            rows={6}
-                            placeholder="Share your favorite cuisines, dietary restrictions, ingredients you love or want to avoid, cooking skill level, time constraints, or any other preferences..."
-                            className="resize-none"
-                            style={{ borderColor: "var(--border-light)" }}
-                          />
-                        </FormControl>
-                        <p
-                          className="text-sm"
-                          style={{ color: "var(--text-secondary)" }}
-                        >
-                          Examples: "I love Italian and Mexican food,
-                          vegetarian, no nuts, quick 30-minute meals"
-                        </p>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                </div>
+                {ChoicePicker ? (
+                  <Suspense fallback={<p className="text-sm">Loading choices...</p>}>
+                    <ChoicePicker choices={choices} onChange={setChoices} />
+                  </Suspense>
+                ) : (
+                  <div className="space-y-4">
+                    <FormField
+                      control={form.control}
+                      name="preferences"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel
+                            className="text-lg font-bold"
+                            style={{ color: "var(--text-primary)" }}
+                          >
+                            Tell us about your preferences
+                          </FormLabel>
+                          <FormControl>
+                            <Textarea
+                              {...field}
+                              rows={6}
+                              placeholder="Share your favorite cuisines, dietary restrictions, ingredients you love or want to avoid, cooking skill level, time constraints, or any other preferences..."
+                              className="resize-none"
+                              style={{ borderColor: "var(--border-light)" }}
+                            />
+                          </FormControl>
+                          <p
+                            className="text-sm"
+                            style={{ color: "var(--text-secondary)" }}
+                          >
+                            Examples: "I love Italian and Mexican food,
+                            vegetarian, no nuts, quick 30-minute meals"
+                          </p>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </div>
+                )}
 
                 {/* Submit Button */}
                 <div className="pt-4">

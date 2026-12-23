@@ -49,12 +49,12 @@ describe.each<[string, (data: unknown) => Reply | Promise<Reply>]>([
 });
 
 // Only the server takes text. The demo takes choices, and refuses text rather than ignore it.
-it.each<[string, (data: unknown) => Reply | Promise<Reply>, string]>([
-  ["the server rejects preferences of 2,001 characters", (data) => api.plan(data), "a".repeat(2001)],
-  ["the demo rejects any preferences text", (data) => planSampleDinners(data), "no nuts"],
-])("%s and names the field", async (_case, plan, preferences) => {
+it.each<[string, (data: unknown) => Reply | Promise<Reply>, string, string]>([
+  ["the server rejects preferences of 2,001 characters", (data) => api.plan(data), "a".repeat(2001), "(preferences)"],
+  ["the demo rejects any preferences text", (data) => planSampleDinners(data), "no nuts", '"preferences"'],
+])("%s and names the field", async (_case, plan, preferences, named) => {
   const { status, body } = await plan({ dinnerCount: 1, preferences });
 
   expect(status).toBe(400);
-  expect(body).toEqual({ success: false, message: expect.stringContaining("preferences") });
+  expect(body).toEqual({ success: false, message: expect.stringContaining(named) });
 });

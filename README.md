@@ -8,6 +8,7 @@ There are two versions of the same page:
 
 | | Demo | Real |
 |---|---|---|
+| Preferences | Choices to tick | Free text |
 | Suggestions | About 25 saved sample meals | OpenAI |
 | Needs | Nothing | Your own OpenAI API key |
 | Runs as | A static site | A local Express server |
@@ -26,7 +27,9 @@ npm run dev:demo
 
 Open <http://localhost:5173/apps/meal-planner/>.
 
-The demo reads simple preferences only, and says how it read them. If you name nuts, dairy, eggs, gluten, soy, sesame or shellfish, it leaves them out unless you clearly say you like them. If you mention an allergy or another restriction, it does the same with every food it knows, and tells you when it didn't recognize part of the restriction. "Nut-free" rules out nuts only. Don't rely on it for allergies.
+Instead of writing what you like, you choose diets, foods to avoid, cuisines and a time limit. No suggested meal breaks a diet or contains a food you avoid. The cuisines you choose come first. If too few meals fit the time limit, slower ones fill the plan, and the page says so.
+
+The choices are checked against the saved meals, but each link is a search, and the recipes it finds can differ. If you have an allergy, check each recipe.
 
 ## Run the real version
 
@@ -81,9 +84,9 @@ The demo works at the project's own address and at `/apps/meal-planner`. To serv
 
 ## How it works
 
-- `shared/schema.ts`: the request and response that both versions use
+- `shared/schema.ts`: the request and response. The demo takes choices in place of the preferences text
 - `server/meal-planner.ts`: the prompt, the OpenAI call and the checks on its reply
-- `client/src/demo/`: the sample meals and the rules that match them to preferences
+- `client/src/demo/`: the choices, the sample meals and the rules that match them
 - `client/src/pages/dinner-planner.tsx`: the page
 
 The first version planned dinners through an n8n workflow. It is kept at the git tag `n8n-version`.

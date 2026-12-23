@@ -19,6 +19,9 @@ export function planner(page: Page) {
     response: box("Response:"),
     toast: (text: string | RegExp) => page.getByRole("status").filter({ hasText: text }).first(),
     showDetails: () => page.getByRole("switch", { name: "Show request details" }).click(),
+    /** One of the demo's tick boxes. */
+    option: (group: string, name: string) =>
+      page.getByRole("group", { name: group }).getByRole("checkbox", { name, exact: true }),
     async choose(count: number) {
       await page.getByRole("combobox").click();
       await page.getByRole("option", { name: `${count} dinner${count === 1 ? "" : "s"}` }).click();

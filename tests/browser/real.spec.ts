@@ -1,5 +1,9 @@
 import { spawn } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { test as base, expect } from "@playwright/test";
+import { FOOD_LABELS } from "../../client/src/demo/choices";
+import { sampleMeals } from "../../client/src/demo/meals";
 import { DUMMY_KEY, REFUSAL, startFakeOpenAI, type FakeOpenAI } from "../support/fake-openai";
 import { listen } from "../support/http";
 import { DEMO_LABEL, NOTE, planner } from "./planner";
@@ -42,6 +46,19 @@ const test = base.extend<{}, { app: App }>({
     },
     { scope: "worker" },
   ],
+});
+
+test("ships neither the demo's choices nor its sample meals", async ({ page, app }) => {
+  await page.goto(app.url);
+  await expect(planner(page).preferences).toBeVisible();
+  await expect(page.getByRole("group")).toHaveCount(0);
+
+  const folder = path.resolve(import.meta.dirname, "../../dist/public");
+  const files = readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
+  const built = files.map((file) => readFileSync(path.join(file.parentPath, file.name), "utf8")).join("\n");
+  expect(built).toContain("Tell us about your preferences");
+  const demoOnly = [FOOD_LABELS.nuts, "Foods to avoid", ...sampleMeals.map((meal) => meal.mealName)];
+  expect(demoOnly.filter((text) => built.includes(text))).toEqual([]);
 });
 
 test("plans dinners, then swaps one twice without repeating a meal", async ({ page, app }) => {

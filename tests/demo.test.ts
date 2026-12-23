@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Choices } from "@/demo/choices";
+import { CUISINES, DIETS, FOODS, type Choices } from "@/demo/choices";
 import { sampleMeals, type SampleMeal } from "@/demo/meals";
 import { planSampleDinners } from "@/demo/plan";
 
@@ -27,9 +27,27 @@ const BREAKS_DIET: Record<string, string[]> = {
   "dairy-free": DAIRY,
 };
 
+const BREAKS_FOOD: Record<string, string[]> = {
+  nuts: NUTS,
+  dairy: DAIRY,
+  egg: EGG,
+  gluten: GLUTEN,
+  soy: SOY,
+  sesame: ["sesame"],
+  fish: FISH,
+  shellfish: SHELLFISH,
+  beef: ["beef"],
+  pork: ["bacon"],
+  chicken: ["chicken"],
+  mushrooms: ["mushrooms"],
+  spicy: ["chile"],
+};
+
 const byName = new Map(sampleMeals.map((meal) => [meal.mealName, meal]));
 const hasNone = (meal: SampleMeal, foods: string[]) => !meal.ingredients.some((food) => foods.includes(food));
 const suits = (diet: string) => (meal: SampleMeal) => hasNone(meal, BREAKS_DIET[diet]);
+const obeysAll = ({ diets = [], avoidFoods = [] }: Partial<Choices>) => (meal: SampleMeal) =>
+  hasNone(meal, [...diets.flatMap((diet) => BREAKS_DIET[diet]), ...avoidFoods.flatMap((food) => BREAKS_FOOD[food])]);
 const isQuick = (meal: SampleMeal) => meal.minutes <= 30;
 
 /** A repeatable random source (mulberry32). */
@@ -70,27 +88,63 @@ describe("the sample meals", () => {
   });
 });
 
+/** Every option on the page, each as the choices a visitor makes by ticking it alone. */
+const OPTIONS: Partial<Choices>[] = [
+  ...DIETS.map((diet) => ({ diets: [diet] })),
+  ...FOODS.map((food) => ({ avoidFoods: [food] })),
+  ...CUISINES.map((cuisine) => ({ cuisines: [cuisine] })),
+  { maxMinutes: 30 },
+];
+const both = (a: Partial<Choices>, b: Partial<Choices>): Partial<Choices> => ({
+  diets: [...(a.diets ?? []), ...(b.diets ?? [])],
+  avoidFoods: [...(a.avoidFoods ?? []), ...(b.avoidFoods ?? [])],
+  cuisines: [...(a.cuisines ?? []), ...(b.cuisines ?? [])],
+  maxMinutes: a.maxMinutes ?? b.maxMinutes,
+});
+
 describe("the demo's hard rules", () => {
-  it.each<[string, Partial<Choices>, (meal: SampleMeal) => boolean]>([
-    ["a diet", { diets: ["vegetarian"] }, suits("vegetarian")],
-    [
-      "foods to avoid",
-      { avoidFoods: ["nuts", "fish", "dairy"] },
-      (meal) => hasNone(meal, [...NUTS, ...FISH, ...DAIRY]),
-    ],
-    ["a time limit that enough meals meet", { maxMinutes: 30 }, isQuick],
-    [
-      "all three at once",
-      { diets: ["vegetarian"], avoidFoods: ["nuts"], cuisines: ["Italian", "Mexican"], maxMinutes: 30 },
-      (meal) => suits("vegetarian")(meal) && hasNone(meal, NUTS) && isQuick(meal),
-    ],
-  ])("hold for %s", (_case, choices, obeys) => {
+  it("cover every diet and food on the page, and each food rules out some meals but not all", () => {
+    expect([...DIETS].sort()).toEqual(Object.keys(BREAKS_DIET).sort());
+    expect([...FOODS].sort()).toEqual(Object.keys(BREAKS_FOOD).sort());
+    for (const food of FOODS) {
+      const left = sampleMeals.filter(obeysAll({ avoidFoods: [food] })).length;
+      expect(left, food).toBeGreaterThan(0);
+      expect(left, food).toBeLessThan(sampleMeals.length);
+    }
+  });
+
+  it("hold for every choice and every pair, and nothing is dropped without a message", () => {
+    const pairs = OPTIONS.flatMap((a, i) => OPTIONS.slice(i + 1).map((b) => both(a, b)));
+    for (const choices of [...OPTIONS, ...pairs]) {
+      const fits = sampleMeals.filter(obeysAll(choices));
+      const inTime = choices.maxMinutes ? fits.filter(isQuick) : fits;
+      for (const dinnerCount of [1, 7]) {
+        for (const seed of SEEDS.slice(0, 5)) {
+          const { status, message, meals } = plan(choices, dinnerCount, seed);
+          const label = JSON.stringify({ dinnerCount, seed, ...choices });
+          expect(status, label).toBe(fits.length ? 200 : 422);
+          expect(meals.filter((meal) => !fits.includes(meal)).map((meal) => meal.mealName), label).toEqual([]);
+          // A short plan holds every meal that fits, and a slow meal appears only once the quick ones run out.
+          expect(new Set(meals).size, label).toBe(Math.min(dinnerCount, fits.length));
+          expect(meals.filter((meal) => inTime.includes(meal)).length, label).toBe(Math.min(dinnerCount, inTime.length));
+          expect(Boolean(message), label).toBe(inTime.length < dinnerCount);
+        }
+      }
+    }
+  });
+
+  it("hold when a diet, a food, cuisines and a time limit are chosen together", () => {
+    const choices: Partial<Choices> = {
+      diets: ["vegetarian"],
+      avoidFoods: ["nuts"],
+      cuisines: ["Italian", "Mexican"],
+      maxMinutes: 30,
+    };
     for (const seed of SEEDS) {
-      const { status, message, meals } = plan(choices, 7, seed);
-      expect(status).toBe(200);
+      const { message, meals } = plan(choices, 7, seed);
       expect(message).toBeUndefined();
       expect(meals).toHaveLength(7);
-      expect(meals.filter((meal) => !obeys(meal)).map((meal) => meal.mealName)).toEqual([]);
+      expect(meals.every((meal) => obeysAll(choices)(meal) && isQuick(meal))).toBe(true);
     }
   });
 
@@ -129,6 +183,13 @@ describe("when too few sample meals fit", () => {
     const { status, message } = plan({ diets: ["vegan"], avoidFoods: ["gluten", "spicy"] }, 1);
     expect(status).toBe(422);
     expect(message).toContain("No sample meal fits");
+  });
+
+  it("explains when a short plan has no other meal to swap in", () => {
+    const shown = plan({ diets: ["vegan"] }, 7).meals.map((meal) => meal.mealName);
+    const { status, message } = plan({ diets: ["vegan"] }, 1, 0, shown);
+    expect(status).toBe(422);
+    expect(message).toContain("No other sample meal fits");
   });
 });
 

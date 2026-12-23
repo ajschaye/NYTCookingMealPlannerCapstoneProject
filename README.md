@@ -2,7 +2,11 @@
 
 Tell it how many dinners you want and what you like, and it suggests that many, each with a link to a search on NYT Cooking. You can swap any single dinner for another.
 
+**[Try the demo](https://meal-planner-sigma-vert.vercel.app/apps/meal-planner)**. It needs no key and no account.
+
 This is an unofficial concept. It is not affiliated with The New York Times.
+
+![The demo with choices ticked and four dinners planned](docs/demo.png)
 
 There are two versions of the same page:
 
